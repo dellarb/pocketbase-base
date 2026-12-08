@@ -6,8 +6,8 @@
 # The application image: unmodified PocketBase binary + built frontend + hooks +
 # migrations. The host supplies only a ./data directory (pb_data + app.env).
 #
-#   build locally:  rz --here            (or: docker build -t <name> .)
-#   publish:        rz --here --push
+#   build:    docker build -t <name> .
+#   publish:  docker tag <name> <registry>/<name> && docker push <registry>/<name>
 #   run:            docker compose up -d  with ./data mounted at /pb_data
 
 # The PocketBase binary is copied unmodified from the pinned upstream image

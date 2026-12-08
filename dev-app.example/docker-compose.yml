@@ -2,10 +2,9 @@
 #   cp ../repo/data.env.example data/app.env   # and fill it in (see README)
 #   docker compose up -d                       # plain `up` is enough: no .env needed
 #
-# The instance runs the image published to Registreasy
-# (registreasy.bw.bendellar.com/pocketbase-base:latest, `docker compose pull`).
-# To test unpublished hook/migration changes, build locally
-# (docker build -t pocketbase-base:latest . in repo) and point `image:` at it.
+# The instance runs the locally built image (docker build -t pocketbase-base:latest .
+# in repo); rebuild to pick up hook/migration changes. To run a published image,
+# point `image:` at your registry's tag and `docker compose pull`.
 #
 # Email is REAL: there is no mail catcher in this stack. data/app.env's SMTP_*
 # values must reach a working relay, or invites, magic links, MFA codes and
@@ -17,7 +16,7 @@
 # would be silently ignored. Edit this file if a port is already taken.
 services:
   pocketbase:
-    image: registreasy.bw.bendellar.com/pocketbase-base:latest
+    image: pocketbase-base:latest
     env_file:
       - path: ./data/app.env
         required: false

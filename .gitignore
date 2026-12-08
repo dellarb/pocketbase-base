@@ -23,7 +23,7 @@ data/
 .vscode/
 .idea/
 
-# rz image-name marker — local, per app (echo my-app > .registryz-name)
+# Local image-tooling marker
 .registryz-name
 
 # Project-level docs that live outside the published base
