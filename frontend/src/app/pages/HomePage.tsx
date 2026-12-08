@@ -16,9 +16,9 @@ export function HomePage() {
       <section className="panel">
         <h2>Get started</h2>
         <ul>
-          {atLeast('staff') && (
+          {atLeast('user') && (
             <li>
-              <Link to="/notes">Notes</Link>: the starter’s example feature, for staff and above.
+              <Link to="/notes">Notes</Link>: the starter’s example feature, for any signed-in user.
             </li>
           )}
           {atLeast('admin') && (

@@ -4,9 +4,9 @@
 // routes and migrations:
 //
 //   const roles = require(__hooks + "/core_roles.js")
-//   roles.atLeast(e.auth, "staff")            -> boolean (live, unsuspended user)
-//   roles.requireRole(e, "staff")             -> user, or null after writing 401/403
-//   roles.ruleAtLeast("staff")                -> API rule snippet (string)
+//   roles.atLeast(e.auth, "user")             -> boolean (live, unsuspended user)
+//   roles.requireRole(e, "user")              -> user, or null after writing 401/403
+//   roles.ruleAtLeast("user")                 -> API rule snippet (string)
 //
 // A user only counts as holding a role while the account is live: suspended or
 // tombstoned accounts hold nothing, whatever their `role` field says.

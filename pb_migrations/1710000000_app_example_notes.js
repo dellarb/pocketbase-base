@@ -1,8 +1,8 @@
 /// <reference path="../pb_data/types.d.ts" />
 // APP MIGRATION (example). App migrations start at 1710000000, after the core range.
 //
-// The starter's example business feature: shared notes that staff (and anyone
-// above staff on the ladder) can read and write. Delete this file, the
+// The starter's example business feature: shared notes that any signed-in user
+// can read and write. Delete this file, the
 // frontend's src/app/pages/NotesPage.tsx and its app.config.ts entries when
 // you start a real app.
 //
@@ -10,7 +10,7 @@
 // snapshots: if the ladder changes, re-apply them in a new migration.
 migrate((app) => {
   const roles = require(`${__hooks}/core_roles.js`)
-  const STAFF = roles.ruleAtLeast("staff")
+  const USER = roles.ruleAtLeast("user")
   app.save(new Collection({
     type: "base",
     name: "notes",
@@ -21,11 +21,11 @@ migrate((app) => {
       { name: "created", type: "autodate", onCreate: true },
       { name: "updated", type: "autodate", onCreate: true, onUpdate: true },
     ],
-    listRule: STAFF,
-    viewRule: STAFF,
-    createRule: `${STAFF} && @request.body.author = @request.auth.id`,
-    updateRule: STAFF,
-    deleteRule: STAFF,
+    listRule: USER,
+    viewRule: USER,
+    createRule: `${USER} && @request.body.author = @request.auth.id`,
+    updateRule: USER,
+    deleteRule: USER,
   }))
 }, (app) => {
   app.delete(app.findCollectionByNameOrId("notes"))

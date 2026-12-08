@@ -95,7 +95,7 @@ its audit row**.
 
 One `role` select on `users`, an **ordered ladder owned by the app** in
 `pb_hooks/app_config.js` (lowest first, `admin` last and fixed). Base default:
-`member < staff < admin`.
+`user < admin`.
 
 - **Authoritative on the server.** The boot hook syncs the select values to the
   ladder and **refuses to boot** if a user holds a role no longer listed. The
@@ -105,8 +105,8 @@ One `role` select on `users`, an **ordered ladder owned by the app** in
   `recordFilterAtLeast(role)`. Suspended/deleted users hold no role.
 - **Client helpers**: `useSession().atLeast(role)`, `roleLabel(role)`;
   `minRole` on nav items and routes in `app.config.ts` (UI only).
-- **Rules are snapshots.** `ruleAtLeast("staff")` expands to the roles at or
-  above staff *when the migration runs*. Insert a level later → add a
+- **Rules are snapshots.** `ruleAtLeast("user")` expands to the roles at or
+  above user *when the migration runs*. Insert a level later → add a
   migration that re-applies those rules.
 
 ## 6. Account lifecycle and audit

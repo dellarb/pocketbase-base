@@ -50,7 +50,7 @@ export function NotesPage() {
 
   return (
     <>
-      <PageHeader title="Notes" lead="Shared notes for staff. Example feature: delete it when you start your app." />
+      <PageHeader title="Notes" lead="Shared notes for signed-in users. Example feature: delete it when you start your app." />
       <section className="panel">
         <form onSubmit={add} className="form-stack">
           <Field label="Title">

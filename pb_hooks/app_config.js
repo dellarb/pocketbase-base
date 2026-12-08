@@ -18,11 +18,10 @@ module.exports = {
   appName: "PocketBase Base",
 
   roles: [
-    { value: "member", label: "Member" },
-    { value: "staff", label: "Staff" },
+    { value: "user", label: "User" },
     { value: "admin", label: "Admin" },
   ],
 
   /** Role given to an invited account when the admin does not pick one. */
-  defaultRole: "member",
+  defaultRole: "user",
 }

@@ -372,9 +372,8 @@ td.actions button {
 /* Roles and account states (also used by the admin tables). */
 .tone-admin,
 .badge.role-admin { background: var(--danger-tint); color: #7b1425; }
-.tone-staff,
-.badge.role-staff { background: var(--accent-tint); color: var(--brand); }
-.tone-member,
+.tone-user,
+.badge.role-user,
 .tone-neutral { background: #ececf3; color: var(--ink-2); }
 .badge.status-active,
 .badge.role-invite_created { background: var(--ok-tint); color: var(--ok); }

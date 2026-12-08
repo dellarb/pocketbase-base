@@ -5,7 +5,7 @@ import type { Profile, Role, RoleDef, ServerConfig } from './types'
  * The signed-in session, available to every page (core and app):
  *
  *   const { profile, config, atLeast } = useSession()
- *   if (atLeast('staff')) …
+ *   if (atLeast('user')) …
  *
  * CORE FILE. `atLeast` reads the server's ladder; it only hides UI. The real
  * boundary is the API rules and hook guards on the server.

@@ -13,6 +13,6 @@ export const app: AppDefinition = {
   tagline: 'Invitation only',
   logo: '/brand/logo.svg',
   home: HomePage,
-  nav: [{ to: '/notes', label: 'Notes', icon: 'table', minRole: 'staff' }],
-  routes: [{ path: 'notes', component: NotesPage, minRole: 'staff' }],
+  nav: [{ to: '/notes', label: 'Notes', icon: 'table', minRole: 'user' }],
+  routes: [{ path: 'notes', component: NotesPage, minRole: 'user' }],
 }
