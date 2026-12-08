@@ -6,7 +6,7 @@ CORE DOC (pocketbase-base). Applies to every app built on the base.
 
 ```
 <app>/                       on the host, no git checkout needed
-├── docker-compose.yml       from dev-app.example/ (drop the mailpit service)
+├── docker-compose.yml       from dev-app.example/ (edit ports if taken)
 └── data/                    the ONLY state: back this up
     ├── data.db (+ -wal/-shm), auxiliary.db
     ├── storage/             uploaded files
@@ -28,9 +28,11 @@ down automatically).
 Production `app.env` minimum: `PB_PUBLIC_URL` (the HTTPS origin),
 `PB_ENCRYPTION_KEY`, `SMTP_*` + `SMTP_SENDER_ADDRESS`, `AUTH_METHODS`,
 `AUTH_MFA` (recommend `admin`). First boot only: `BOOTSTRAP_ADMIN_*`, then remove them.
-Leave `DEV_SUPERUSER_SYNC` unset. The template's Compose block (`PB_BIND`,
-`MAILPIT_BIND`, `PB_IMAGE`, `PUID`, `PGID`) is a dev convenience: plain
-`docker compose up` ignores it and uses the defaults in `docker-compose.yml`.
+Leave `DEV_SUPERUSER_SYNC` unset. Host wiring is literal in `docker-compose.yml`
+(published port, image tag): Compose cannot interpolate `${...}` from `env_file`,
+so a value placed in `app.env` would be silently ignored. Only `PUID`/`PGID`
+still interpolate, from the shell or a `.env` (`${PUID:-1000}` defaults are fine).
+Put the proxy in front of the published port, not `app.env`'s `PB_PUBLIC_URL`.
 
 ## Reverse proxy
 

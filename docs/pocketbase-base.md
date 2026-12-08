@@ -211,4 +211,5 @@ audit log**; note what you did.
 | Ladder in a server module, synced at boot | One source of truth; migrations and frontend both read it |
 | Git upstream + core/app ownership | Apps receive base fixes by merge, without a package system |
 | Only the manual ships in the repo | `docs/pocketbase-base.md` describes the artifact every clone needs; the progress tracker and agent rules are project scratch and live outside git |
-| Mailpit in dev | Magic links, MFA and invites are testable end to end |
+| Mail catcher in the test harness only | Magic links, MFA and invites stay testable offline; the dev instance emails through a real relay, so a template can never ship `SMTP_HOST=mailpit` to production |
+| Host wiring literal in `docker-compose.yml` | Compose cannot interpolate `${...}` from an `env_file`; values there (ports, image tag) were silently ignored, so plain `docker compose up` used the defaults |

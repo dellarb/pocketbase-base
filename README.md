@@ -18,7 +18,8 @@ docker build -t pocketbase-base:latest .          # or: rz --here
 cp -r dev-app.example ../dev-app && mkdir -p ../dev-app/data
 cp data.env.example ../dev-app/data/app.env      # then edit, at least:
 #   PB_PUBLIC_URL=http://localhost:8095   PB_ENCRYPTION_KEY=$(openssl rand -hex 16)
-#   SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SENDER_ADDRESS=noreply@example.com
+#   SMTP_HOST=smtp.<your-relay> SMTP_PORT=587 SMTP_USERNAME=... SMTP_PASSWORD=...
+#   SMTP_SENDER_ADDRESS=noreply@<your-domain>      (email is real: no mail catcher)
 #   BOOTSTRAP_ADMIN_EMAIL=you@example.com BOOTSTRAP_ADMIN_PASSWORD=<10+ chars>
 scripts/dev.sh                                    # PocketBase (image) + Vite on :5173
 ```
@@ -28,11 +29,15 @@ scripts/dev.sh                                    # PocketBase (image) + Vite on
 | Vite dev server (HMR; proxies `/api`, `/_`) | http://localhost:5173/ |
 | PocketBase serving the built app | http://localhost:8095/ |
 | PocketBase dashboard (superuser) | http://localhost:8095/_/ |
-| Mailpit (every email: invites, magic links, codes) | http://localhost:8025/ |
 
-Ports are set in `../dev-app/data/app.env` (`PB_BIND`, `MAILPIT_BIND`,
-`PB_IMAGE`) — the same file that configures PocketBase; `scripts/dev.sh` passes
-it to Compose. There is no `.env`.
+Ports and the image tag are literal in `../dev-app/docker-compose.yml`; Compose
+cannot interpolate `${...}` from `data/app.env` (an `env_file` only feeds the
+container), so host wiring lives in the compose file. `data/app.env` configures
+PocketBase only. There is no `.env`.
+
+Invites, magic links, MFA codes and password resets are **emailed for real** —
+point `SMTP_*` at a working relay and use an address you can read for
+`BOOTSTRAP_ADMIN_EMAIL`. `PB_PUBLIC_URL` must be an origin the recipient can open.
 
 ## Commands
 

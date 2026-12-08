@@ -1,17 +1,23 @@
 # Dev instance. Copy this folder to ../dev-app (outside the repo), then:
 #   cp ../repo/data.env.example data/app.env   # and fill it in (see README)
-#   ../repo/scripts/dev.sh pb                  # or: docker compose --env-file data/app.env up -d
+#   docker compose up -d                       # plain `up` is enough: no .env needed
 #
-# data/app.env is the ONLY env file: it configures PocketBase (env_file below)
-# and the host wiring (PB_BIND, MAILPIT_BIND, PB_IMAGE — Compose interpolation,
-# which needs --env-file data/app.env; plain `docker compose up` uses the
-# defaults below).
+# The instance runs the image published to Registreasy
+# (registreasy.bw.bendellar.com/pocketbase-base:latest, `docker compose pull`).
+# To test unpublished hook/migration changes, build locally
+# (docker build -t pocketbase-base:latest . in repo) and point `image:` at it.
 #
-# Mailpit catches every email (invites, magic links, MFA codes, resets):
-#   web UI  http://localhost:8025      SMTP for app.env: SMTP_HOST=mailpit SMTP_PORT=1025
+# Email is REAL: there is no mail catcher in this stack. data/app.env's SMTP_*
+# values must reach a working relay, or invites, magic links, MFA codes and
+# resets go nowhere (boot refuses the container when SMTP_REQUIRED=1 and no
+# relay is configured). Use your own address for BOOTSTRAP_ADMIN_EMAIL.
+#
+# Host wiring (ports, image tag) is literal here on purpose: Docker Compose
+# cannot interpolate ${...} from the env_file below, so values placed there
+# would be silently ignored. Edit this file if a port is already taken.
 services:
   pocketbase:
-    image: ${PB_IMAGE:-pocketbase-base:latest}
+    image: registreasy.bw.bendellar.com/pocketbase-base:latest
     env_file:
       - path: ./data/app.env
         required: false
@@ -23,8 +29,7 @@ services:
     # The admin UI at /_/ is reachable wherever this port is; never expose it
     # to the internet without a proxy that restricts /_/.
     ports:
-      - "${PB_BIND:-127.0.0.1:8095}:8090"
-    depends_on: [mailpit]
+      - "127.0.0.1:8095:8090"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/api/health"]
@@ -32,9 +37,3 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
-
-  mailpit:
-    image: axllent/mailpit:latest
-    ports:
-      - "${MAILPIT_BIND:-127.0.0.1:8025}:8025"
-    restart: unless-stopped

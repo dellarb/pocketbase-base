@@ -6,15 +6,17 @@
 #   scripts/dev.sh stop     stop PocketBase
 #   scripts/dev.sh logs     follow PocketBase logs
 #
-# PocketBase runs the published app image exactly as a host would. The image
-# must exist locally first:
-#   docker build -t pocketbase-base:latest .   (or rz --here; set PB_IMAGE to match)
+# PocketBase runs the image named in $APP/docker-compose.yml exactly as a host
+# would (pull it, or build locally: docker build -t pocketbase-base:latest .).
 # ../dev-app is created from dev-app.example/ (see README). Hook and migration
 # changes need a rebuild, then scripts/dev.sh pb.
 #
-# There is exactly ONE env file: $APP/data/app.env (from repo/data.env.example).
-# It feeds the container (compose `env_file`) and, via --env-file, Compose
-# interpolation too — so ports and the image tag live there as well.
+# ONE env file: $APP/data/app.env (from repo/data.env.example). It feeds the
+# container (compose `env_file`) and nothing else — ports and the image tag are
+# literal in docker-compose.yml, because Compose cannot interpolate ${...} from
+# an env_file. This script reads the published port back from Compose.
+#
+# Email is real (no mail catcher): SMTP_* in app.env must reach a working relay.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,29 +24,24 @@ ROOT="$(cd "$REPO/.." && pwd)"
 APP="$ROOT/dev-app"
 ENV_FILE="$APP/data/app.env"
 [ -f "$ENV_FILE" ] || { echo "No $ENV_FILE — cp repo/data.env.example dev-app/data/app.env and edit it (see README)" >&2; exit 1; }
-# Read one KEY=VALUE out of app.env: $2 overrides, $1 is the variable, $3 the default.
-env_val() {
-  local v
-  v="${!1:-}"
-  [ -n "$v" ] || v="$(sed -n "s/^$1=//p" "$ENV_FILE" | tail -1)"
-  printf '%s' "${v:-$2}"
-}
-DC=(docker compose --project-directory "$APP" -f "$APP/docker-compose.yml" --env-file "$ENV_FILE")
+DC=(docker compose --project-directory "$APP" -f "$APP/docker-compose.yml")
 HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-IMAGE="$(env_val PB_IMAGE pocketbase-base:latest)"
-PB_BIND="$(env_val PB_BIND 127.0.0.1:8095)"
-MAILPIT_BIND="$(env_val MAILPIT_BIND 127.0.0.1:8025)"
-# 127.0.0.1:8096 -> :8096 (health check probes loopback regardless of bind host).
-PB_PORT="${PB_BIND##*:}"
-MAILPIT_PORT="${MAILPIT_BIND##*:}"
+# Image and published port come from the compose file (single source of truth).
+COMPOSE_FILE="$APP/docker-compose.yml"
+IMAGE="$(sed -n 's/^ *image: *//p' "$COMPOSE_FILE" | head -1)"   # first service's image
+PB_PUBLISHED="$(sed -n 's/^ *- *"\([0-9.]*:\)*\([0-9]\+\):[0-9]\+" *$/\2/p' "$COMPOSE_FILE" | head -1)"
+# Published host port from `ports:` (health check probes loopback regardless of bind host).
+PB_PORT="${PB_PUBLISHED:-8095}"
 
 start_pb() {
   if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-    echo "No local image $IMAGE — build it (cd repo && rz --here) or pull it (docker compose pull)" >&2
+    echo "No image $IMAGE — pull it (cd $APP && docker compose pull) or build it (docker build -t $IMAGE .)" >&2
     exit 1
   fi
   [ -f "$APP/docker-compose.yml" ] || { echo "No $APP — copy dev-app.example/ there first (see README)" >&2; exit 1; }
-  "${DC[@]}" up -d
+  # --remove-orphans: a service deleted from the compose file (e.g. the old
+  # mailpit) otherwise lingers as an orphan and keeps its published port.
+  "${DC[@]}" up -d --remove-orphans
   printf 'Waiting for PocketBase'
   for _ in $(seq 1 30); do
     if curl -fsS "http://127.0.0.1:${PB_PORT}/api/health" >/dev/null 2>&1; then echo " up."; return; fi
@@ -59,13 +56,13 @@ urls() {
   Vite dev (HMR):    http://${HOST_IP:-localhost}:5173/
   PocketBase app:    http://${HOST_IP:-localhost}:${PB_PORT}/      (frontend from the image)
   PocketBase admin:  http://${HOST_IP:-localhost}:${PB_PORT}/_/
-  Mailpit:           http://${HOST_IP:-localhost}:${MAILPIT_PORT}/
+  Email:             a REAL relay (SMTP_* in data/app.env) — nothing is captured locally
 
 EOF
 }
 
 case "${1:-all}" in
-  stop) "${DC[@]}" down ;;
+  stop) "${DC[@]}" down --remove-orphans ;;
   logs) "${DC[@]}" logs -f pocketbase ;;
   pb)   start_pb; urls ;;
   all)
