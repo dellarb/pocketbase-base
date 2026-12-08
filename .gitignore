@@ -25,3 +25,7 @@ data/
 
 # rz image-name marker — local, per app (echo my-app > .registryz-name)
 .registryz-name
+
+# Project-level docs that live outside the published base
+AGENTS.md
+docs/implementation.md

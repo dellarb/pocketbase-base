@@ -7,9 +7,7 @@ sign-in, optional email-code MFA, a role ladder, an admin accounts page and an
 audit trail**, in one container (PocketBase 0.42.2 + React/Vite/TypeScript).
 
 - How it works and the rules that keep apps mergeable: [docs/pocketbase-base.md](docs/pocketbase-base.md)
-- Progress, handoffs, backlog: [docs/implementation.md](docs/implementation.md)
 - Deploy, proxy, backup and restore: [docs/production.md](docs/production.md)
-- Agents: [AGENTS.md](AGENTS.md)
 
 ## Quick start (dev)
 

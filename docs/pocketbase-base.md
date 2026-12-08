@@ -2,8 +2,7 @@
 
 The living manual for the base: what it is, how it is built, and the rules that
 keep apps built on it mergeable. **Keep this file current**: when a decision
-changes, change it here in the same commit. Progress and handoffs live in
-[implementation.md](implementation.md).
+changes, change it here in the same commit.
 
 ## 1. What this is (and is not)
 
@@ -59,7 +58,7 @@ app changes behaviour only through the app-owned files below. A few files are
 | `docker/entrypoint.sh`, `scripts/dev.sh`, `dev-app.example/` | core | |
 | `Dockerfile`, `frontend/package.json`, `package-lock.json`, `frontend/index.html`, `.env.example`, `README.md` | **shared** | edit if needed; expect conflicts |
 | `docs/pocketbase-base.md`, `docs/production.md` | core | apps document themselves in README/their own docs |
-| `docs/implementation.md`, `CHANGELOG.md` | core | base progress and releases |
+| `CHANGELOG.md` | core | base releases |
 
 Acceptance test for the base: a new app gets its own branding, roles,
 navigation and business features **without modifying any core file**. The
@@ -211,4 +210,5 @@ audit log**; note what you did.
 | Bootstrap marker, not "no admins" | A stale env must never recreate an admin later |
 | Ladder in a server module, synced at boot | One source of truth; migrations and frontend both read it |
 | Git upstream + core/app ownership | Apps receive base fixes by merge, without a package system |
+| Only the manual ships in the repo | `docs/pocketbase-base.md` describes the artifact every clone needs; the progress tracker and agent rules are project scratch and live outside git |
 | Mailpit in dev | Magic links, MFA and invites are testable end to end |
