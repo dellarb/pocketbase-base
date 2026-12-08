@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1
+#
+# SHARED FILE (pocketbase-base): apps rarely need to change it; if they do,
+# expect a merge conflict on upstream merges.
+#
+# The application image: unmodified PocketBase binary + built frontend + hooks +
+# migrations. The host supplies only a ./data directory (pb_data + app.env).
+#
+#   build locally:  rz --here            (or: docker build -t <name> .)
+#   publish:        rz --here --push
+#   run:            docker compose up -d  with ./data mounted at /pb_data
+
+# The PocketBase binary is copied unmodified from the pinned upstream image
+# (version AND digest). Bump both together, deliberately, and rerun the tests.
+FROM ghcr.io/muchobien/pocketbase:0.42.2@sha256:e72bad07b01cfb172ddef867a5ee98cf68491672f763a2c4622b761d01847635 AS pocketbase
+
+# --- frontend -----------------------------------------------------------------
+FROM node:24-alpine AS frontend
+WORKDIR /src
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund --loglevel=error
+COPY frontend/ ./
+# Time zone for displayed dates; keep in step with the runtime TZ below.
+ARG VITE_TIMEZONE=Australia/Perth
+ENV VITE_TIMEZONE=$VITE_TIMEZONE
+RUN npm run build
+
+# --- runtime ------------------------------------------------------------------
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates tzdata su-exec \
+ && addgroup -g 1000 -S pocketbase \
+ && adduser -u 1000 -S -G pocketbase -H -h /pb_data pocketbase
+
+COPY --from=pocketbase /usr/local/bin/pocketbase /usr/local/bin/pocketbase
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+# App code — read-only in the image. Schema changes ship as migrations by
+# rebuilding, never by editing the running container.
+COPY pb_hooks/ /pb_hooks/
+COPY pb_migrations/ /pb_migrations/
+COPY --from=frontend /src/dist/ /pb_public/
+
+ENV PB_DIR=/pb_data \
+    PUID=1000 \
+    PGID=1000 \
+    TZ=Australia/Perth
+
+# /pb_data is the only persistence point. Deliberately no VOLUME instruction:
+# an anonymous volume there would shadow the host bind mount.
+EXPOSE 8090
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

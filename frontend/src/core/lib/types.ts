@@ -1,0 +1,89 @@
+import type { ComponentType } from 'react'
+import type { IconName } from '../ui/Icon'
+
+/** CORE FILE. Shared types for core and app code. */
+
+/** A role value from the server's ladder (pb_hooks/app_config.js). */
+export type Role = string
+
+export interface RoleDef {
+  value: Role
+  label: string
+}
+
+/** GET /api/app/config — public, loaded before sign-in. */
+export interface ServerConfig {
+  appName: string
+  authMethods: Array<'password' | 'otp'>
+  /** Lowest first; the last entry is always "admin". */
+  roles: RoleDef[]
+}
+
+/** The signed-in person. */
+export interface Profile {
+  id: string
+  email: string
+  full_name: string | null
+  phone: string | null
+  role: Role
+  verified: boolean
+  created: string
+  updated: string
+}
+
+/** A row of GET /api/app/admin/accounts. */
+export interface Account {
+  id: string
+  email: string
+  full_name: string
+  phone: string
+  role: Role
+  verified: boolean
+  suspended: boolean
+  suspended_reason: string
+  deleted_at: string
+  created: string
+  updated: string
+}
+
+export interface AuditEntry {
+  id: string
+  actor_id: string
+  actor_email: string
+  target_id: string
+  target_email: string
+  action: string
+  detail: string
+  created: string
+}
+
+/* ------------------------------------------------------------------------- */
+/* The app definition (src/app.config.ts)                                     */
+/* ------------------------------------------------------------------------- */
+
+export interface AppNavItem {
+  to: string
+  label: string
+  icon: IconName
+  /** Lowest role that sees the item. Omit for everyone signed in. */
+  minRole?: Role
+}
+
+export interface AppRoute {
+  /** Relative to "/", e.g. "notes" or "notes/:id". */
+  path: string
+  component: ComponentType
+  /** Lowest role that may open the route; others are sent home. */
+  minRole?: Role
+}
+
+export interface AppDefinition {
+  /** Short line under the app name on the sign-in screen and sidebar. */
+  tagline: string
+  /** Logo URL, normally under /brand/ (frontend/public/brand/). */
+  logo: string
+  /** Rendered at "/". */
+  home: ComponentType
+  nav: AppNavItem[]
+  routes: AppRoute[]
+}

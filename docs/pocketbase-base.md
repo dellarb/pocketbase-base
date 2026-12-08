@@ -1,0 +1,214 @@
+# pocketbase-base: architecture and approach
+
+The living manual for the base: what it is, how it is built, and the rules that
+keep apps built on it mergeable. **Keep this file current**: when a decision
+changes, change it here in the same commit. Progress and handoffs live in
+[implementation.md](implementation.md).
+
+## 1. What this is (and is not)
+
+A lean, reusable starter for small PocketBase apps: **sign-in, password
+reset, invite-only users, a role ladder, an admin accounts page, and an audit
+trail**, in one container. An app is created from it, adds its own branding,
+roles, navigation and business features in *app-owned* files, and merges later
+base releases from git.
+
+It is **not** a framework. No plugin system, no generic CRUD builder, no extra
+runtime dependencies. If a feature needs an abstraction to be "reusable", it
+probably belongs in the app, not here.
+
+## 2. Architecture
+
+```
+browser ── HTTPS ──> (reverse proxy) ──> one container: PocketBase 0.42.2
+                                          ├─ /pb_public      built React app (SPA fallback)
+                                          ├─ /pb_hooks       JS hooks: core_* + app_*
+                                          ├─ /pb_migrations  core (1700…) + app (1710…+)
+                                          └─ /pb_data        ← the ONLY host mount: SQLite, files, app.env
+```
+
+- **One image, one mount.** The image holds the unmodified upstream PocketBase
+  binary (pinned by version *and* digest in the `Dockerfile`), the built
+  frontend, hooks and migrations. The host supplies only `./data`.
+- **Server is the boundary.** API rules and hook guards enforce everything; the
+  frontend only hides UI.
+- **Frontend**: React 19 + Vite + TypeScript + the PocketBase JS SDK, served by
+  PocketBase itself. Same origin in dev (Vite proxies `/api`, `/_`) and prod.
+- **Hook routes** (`/api/app/*`) exist only for what API rules cannot express
+  safely: account administration, the admin account list, public config.
+
+## 3. Core vs app ownership
+
+The rule that makes upstream merges clean: **apps never edit core files**. An
+app changes behaviour only through the app-owned files below. A few files are
+*shared*: an app may need to edit them, and must then expect merge conflicts.
+
+| Path | Owner | Notes |
+|---|---|---|
+| `pb_hooks/core_*.pb.js`, `pb_hooks/core_*.js` | core | boot, auth, accounts, routes, helpers |
+| `pb_hooks/app_config.js` | **app** | app name fallback, **role ladder**, default role |
+| `pb_hooks/app_*.pb.js`, `pb_hooks/app_*.js` | **app** | the app's hooks and routes |
+| `pb_migrations/1700000000–1709999999_*` | core | idempotent, rerun-safe |
+| `pb_migrations/1710000000+_*` | **app** | the app's schema (starter example: `1710000000_app_example_notes.js`) |
+| `frontend/src/core/**`, `frontend/src/main.tsx` | core | shell, auth screens, accounts, settings, UI kit |
+| `frontend/src/app.config.ts` | **app** | tagline, logo, home page, nav, routes |
+| `frontend/src/app/**` | **app** | pages, components, `app.css` (brand tokens) |
+| `frontend/public/brand/**` | **app** | logo, favicon |
+| `tests/harness.mjs`, `tests/core.e2e.test.mjs`, `tests/image.e2e.test.mjs`, `tests/fixtures/` | core | core tests mount core files only + a fixture ladder |
+| `tests/app.*.test.mjs` | **app** | the app's tests, on its real hooks/migrations (starter: `app.example.test.mjs`) |
+| `docker/entrypoint.sh`, `scripts/dev.sh`, `dev-app.example/` | core | |
+| `Dockerfile`, `frontend/package.json`, `package-lock.json`, `frontend/index.html`, `.env.example`, `README.md` | **shared** | edit if needed; expect conflicts |
+| `docs/pocketbase-base.md`, `docs/production.md` | core | apps document themselves in README/their own docs |
+| `docs/implementation.md`, `CHANGELOG.md` | core | base progress and releases |
+
+Acceptance test for the base: a new app gets its own branding, roles,
+navigation and business features **without modifying any core file**. The
+starter example (notes) is built exactly that way.
+
+## 4. Authentication
+
+All native PocketBase. No custom auth code paths.
+
+| Feature | How |
+|---|---|
+| Password sign-in | `users` password auth, identity = email |
+| Magic link | PocketBase OTP. The email carries a link `#/auth/otp/{OTP_ID}/{OTP}` **and** the 6-digit code (the code helps when mail is read on another device). Unknown emails get a fake `otpId`; nothing leaks. |
+| MFA | PocketBase MFA = two different factors (password + email code, either order). `AUTH_MFA=off\|all\|<role>`; `<role>` becomes the MFA rule `role = "admin" \|\| …` (that role and above). |
+| Invites | Admin hook creates the account with an unknowable password and mails a password-reset link as the invitation; accepting it verifies the email. The link is also returned to the admin in case mail fails. If password auth is off, the invite links to the sign-in page (magic link). |
+| Reset | PocketBase reset flow; templates point at the app (`#/auth/reset/{TOKEN}`), not the `/_/` dashboard. |
+| Sign-up | None. `users.createRule = null`. |
+
+**Sessions are cut off, not just sign-ins.** `users.authRule`
+(`suspended = false && deleted_at = ""`) only blocks *new* sign-ins: PocketBase
+does **not** apply it to auth-refresh, and an issued token stays valid until it
+expires. So `core_auth.pb.js` rotates the user's `tokenKey` on any save that
+suspends or tombstones them (including a superuser editing in `/_/`), and
+refuses auth-refresh for such accounts. PocketBase itself rotates on password
+change, so changing your password signs you out everywhere (the UI says so).
+
+**Security fields are server-only.** `role`, `suspended`, `suspended_reason`,
+`deleted_at` cannot be set over REST by anyone (`@request.body.X:isset = false`
+in `updateRule`); `createRule`, `deleteRule` and `manageRule` are `null`. Only
+the admin hooks, which bypass rules, change them, each **in one transaction with
+its audit row**.
+
+## 5. Roles
+
+One `role` select on `users`, an **ordered ladder owned by the app** in
+`pb_hooks/app_config.js` (lowest first, `admin` last and fixed). Base default:
+`member < staff < admin`.
+
+- **Authoritative on the server.** The boot hook syncs the select values to the
+  ladder and **refuses to boot** if a user holds a role no longer listed. The
+  frontend gets the ladder from `GET /api/app/config` and never defines roles.
+- **Server helpers** (`core_roles.js`): `atLeast(user, role)`, `requireRole(e, role)`
+  for routes, `ruleAtLeast(role)` for API rules in migrations,
+  `recordFilterAtLeast(role)`. Suspended/deleted users hold no role.
+- **Client helpers**: `useSession().atLeast(role)`, `roleLabel(role)`;
+  `minRole` on nav items and routes in `app.config.ts` (UI only).
+- **Rules are snapshots.** `ruleAtLeast("staff")` expands to the roles at or
+  above staff *when the migration runs*. Insert a level later → add a
+  migration that re-applies those rules.
+
+## 6. Account lifecycle and audit
+
+Hooks in `core_accounts.pb.js` (admin only): `invite`, `resend-invite`,
+`set-role`, `suspend`, `restore`, `delete` (tombstone: keeps the record, scrambles
+email and password so the address can be re-invited), `purge` (hard-delete a
+tombstone), and `GET /api/app/admin/accounts[?deleted=1]` (needed because
+PocketBase hides other users' emails without `manageRule`).
+
+Guards: no self-demotion/suspension/deletion; the last active admin cannot be
+removed. `audit_log` is append-only (no API writes; admin read), uses text ids so
+purges do not cascade, and `action` is free text so apps can log their own.
+
+## 7. Configuration (env, validated at boot)
+
+See `.env.example` for the full annotated list. Boot **refuses to start** on:
+bad `PB_PUBLIC_URL`; unknown `AUTH_METHODS`/`AUTH_MFA`; MFA without both
+factors; no SMTP (env or `/_/`) unless `SMTP_REQUIRED=0`; half-set
+`BOOTSTRAP_ADMIN_*` or a short bootstrap password; a `PB_ENCRYPTION_KEY` that is
+set but not 32 chars; an invalid ladder; users holding unlisted roles.
+
+`RATE_LIMITS=on` (default) enables PocketBase's limiter with its defaults plus
+3/min on `requestOTP`, `requestPasswordReset`, `requestVerification`.
+
+**First admin**: `BOOTSTRAP_ADMIN_EMAIL`/`PASSWORD` create or promote an admin on
+first boot and write a `bootstrap_admin` marker in `core_meta` in the same
+transaction. Later boots ignore the variables, even if every admin is later
+removed; see §11.
+
+## 8. Boot sequence (`core_boot.pb.js`, on `serve` only)
+
+1. Apply migrations (`serve` would do it after `onBootstrap`; boot needs the schema).
+2. Validate env; collect every error; throw → container exits non-zero.
+3. Check/sync the role ladder.
+4. Settings: app name/URL (= `PB_PUBLIC_URL`), sender, SMTP, rate limits.
+5. `users`: password/OTP on/off, OTP length 6 / 10 min, MFA rule, mail templates.
+6. Bootstrap admin, once.
+
+Other CLI commands (`superuser upsert`, `migrate`) skip all of it.
+
+## 9. Creating a new app
+
+1. `git clone <base> my-app && cd my-app && git remote rename origin base`
+   (then add your own `origin`). Work on `main`.
+2. `pb_hooks/app_config.js`: `appName`, the role ladder, `defaultRole`.
+3. Frontend: `src/app.config.ts` (tagline, logo, home, nav, routes),
+   `src/app/app.css` (brand tokens), `public/brand/` (logo, favicon).
+4. Replace the starter example: delete `pb_migrations/1710000000_app_example_notes.js`,
+   `src/app/pages/NotesPage.tsx`, its `app.config.ts` entries, the `.note` rules in
+   `app.css`, and `tests/app.example.test.mjs`. Core tests are unaffected: they run
+   against core files only, with their own fixture ladder (`tests/fixtures/`).
+5. Schema: new migrations from `1710000000` up; build rules with
+   `roles.ruleAtLeast()`.
+6. `echo my-app > .registryz-name` (image name for `rz`), `docker build`, run
+   `../dev-app` from `dev-app.example/`.
+7. Tests: `node --test tests/*.test.mjs` runs core, image and app tests; write
+   yours as `tests/app.*.test.mjs` with the helpers in `tests/harness.mjs`
+   (`startPocketBase`, `startMailpit`, `signIn`, `inviteAndAccept`, `testEnv`).
+
+## 10. Upstream merging and releases
+
+- The base tags stable releases (`v0.1.0`, …) and records them in `CHANGELOG.md`.
+  Apps merge a **tag**, never base `main`: `git fetch base --tags && git merge v0.2.0`.
+- Core migrations are idempotent and rerun-safe (tested), so they apply cleanly
+  over app data. A base release never renumbers or edits an applied migration;
+  changes ship as a new core migration in the core range.
+- After a merge: `npm install` (if `package.json` changed), typecheck, run all
+  tests, rebuild the image.
+
+## 11. Recovering admin access
+
+If every app admin is suspended, deleted or forgotten: sign in to `/_/` as a
+PocketBase superuser (`docker compose exec pocketbase /usr/local/bin/pocketbase
+superuser upsert EMAIL PASS --dir=/pb_data --encryptionEnv=PB_ENCRYPTION_KEY`),
+open `users`, set `role = admin`, `suspended = false` on a person's record, and
+have them reset their password. Superuser edits bypass API rules **and the
+audit log**; note what you did.
+
+## 12. PocketBase JSVM gotchas (0.42)
+
+- Every `routerAdd`/`on*` callback runs as its own program: `require` helpers
+  **inside** the callback; top-level functions of a `*.pb.js` are not visible.
+- Plain modules (`core_lib.js`, `app_config.js`) are not `*.pb.js`, so PocketBase
+  does not execute them on load; only `require` does. Migrations can `require`
+  them via `__hooks`.
+- `onServe` is not exposed to JS; `onBootstrap` runs *before* serve's migrations.
+- Go multi-returns and slices: prefer reassigning arrays to mutating them.
+- The SDK's `options.body` **replaces** the request body (shallow merge); send the
+  whole body when adding `mfaId`.
+- Collection auth options (otp, mfa, templates) need
+  `collection.unmarshalJSON(collection.marshalJSON())` before editing.
+
+## 13. Decisions (short log)
+
+| Decision | Why |
+|---|---|
+| Native auth only (password, OTP, MFA); TOTP deferred | TOTP needs custom crypto in the JSVM and a security boundary of our own; native covers v1 |
+| Admin actions as hooks, REST locked | Guards (last admin, self) and audit must not be bypassable |
+| Token rotation on suspend/delete | authRule does not cover refresh or live tokens (verified) |
+| Bootstrap marker, not "no admins" | A stale env must never recreate an admin later |
+| Ladder in a server module, synced at boot | One source of truth; migrations and frontend both read it |
+| Git upstream + core/app ownership | Apps receive base fixes by merge, without a package system |
+| Mailpit in dev | Magic links, MFA and invites are testable end to end |

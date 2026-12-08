@@ -1,0 +1,62 @@
+# pocketbase-base
+
+<!-- SHARED FILE: apps replace the intro with their own, and keep the base sections. -->
+
+A lean starter for PocketBase apps: **invite-only users, password + magic-link
+sign-in, optional email-code MFA, a role ladder, an admin accounts page and an
+audit trail**, in one container (PocketBase 0.42.2 + React/Vite/TypeScript).
+
+- How it works and the rules that keep apps mergeable: [docs/pocketbase-base.md](docs/pocketbase-base.md)
+- Progress, handoffs, backlog: [docs/implementation.md](docs/implementation.md)
+- Deploy, proxy, backup and restore: [docs/production.md](docs/production.md)
+- Agents: [AGENTS.md](AGENTS.md)
+
+## Quick start (dev)
+
+```bash
+# layout: <project>/repo (this git repo) and <project>/dev-app (local instance)
+cd repo
+docker build -t pocketbase-base:latest .          # or: rz --here
+cp -r dev-app.example ../dev-app && mkdir -p ../dev-app/data
+cp .env.example ../dev-app/data/app.env           # then edit, at least:
+#   PB_PUBLIC_URL=http://localhost:8095   PB_ENCRYPTION_KEY=$(openssl rand -hex 16)
+#   SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SENDER_ADDRESS=noreply@example.com
+#   BOOTSTRAP_ADMIN_EMAIL=you@example.com BOOTSTRAP_ADMIN_PASSWORD=<10+ chars>
+scripts/dev.sh                                    # PocketBase (image) + Vite on :5173
+```
+
+| What | URL |
+|---|---|
+| Vite dev server (HMR; proxies `/api`, `/_`) | http://localhost:5173/ |
+| PocketBase serving the built app | http://localhost:8095/ |
+| PocketBase dashboard (superuser) | http://localhost:8095/_/ |
+| Mailpit (every email: invites, magic links, codes) | http://localhost:8025/ |
+
+Ports are set in `../dev-app/.env` (`PB_BIND`, `MAILPIT_BIND`).
+
+## Commands
+
+| Task | Command |
+|---|---|
+| All tests (core e2e, image smoke, app tests) | `node --test tests/*.test.mjs` (needs Docker; build the image first for the image test) |
+| Type-check / build frontend | `cd frontend && npm run typecheck && npm run build` |
+| Build image | `docker build -t pocketbase-base:latest .` or `rz --here` (name from `.registryz-name`) |
+| Publish | `rz --here --push` |
+| Dev stack | `scripts/dev.sh` · `scripts/dev.sh pb` · `scripts/dev.sh stop` · `scripts/dev.sh logs` |
+
+## Starting a new app
+
+See [docs/pocketbase-base.md §9](docs/pocketbase-base.md#9-creating-a-new-app). In short:
+clone, keep this repo as the `base` remote, edit only app-owned files
+(`pb_hooks/app_config.js`, `pb_hooks/app_*`, migrations from `1710000000`,
+`frontend/src/app.config.ts`, `frontend/src/app/`, `frontend/public/brand/`,
+`tests/app.*`), and merge base release tags later.
+
+## API (core)
+
+| Route | Access |
+|---|---|
+| `GET /api/app/config` | public: app name, sign-in methods, role ladder |
+| `GET /api/app/admin/accounts[?deleted=1]` | admin |
+| `POST /api/app/admin/{invite,resend-invite,set-role,suspend,restore,delete,purge}` | admin |
+| `/api/collections/*` | PocketBase REST, governed by API rules |

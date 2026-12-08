@@ -1,0 +1,35 @@
+# Dev instance. Copy this folder to ../dev-app (outside the repo), then:
+#   cp ../repo/.env.example data/app.env   # and fill it in (see README)
+#   docker compose up -d
+#
+# Mailpit catches every email (invites, magic links, MFA codes, resets):
+#   web UI  http://localhost:8025      SMTP for app.env: SMTP_HOST=mailpit SMTP_PORT=1025
+services:
+  pocketbase:
+    image: ${PB_IMAGE:-pocketbase-base:latest}
+    env_file:
+      - path: ./data/app.env
+        required: false
+    environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+    volumes:
+      - ./data:/pb_data
+    # The admin UI at /_/ is reachable wherever this port is; never expose it
+    # to the internet without a proxy that restricts /_/.
+    ports:
+      - "${PB_BIND:-127.0.0.1:8095}:8090"
+    depends_on: [mailpit]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_BIND:-127.0.0.1:8025}:8025"
+    restart: unless-stopped

@@ -1,0 +1,27 @@
+# Dependencies / build output
+node_modules/
+frontend/dist/
+
+# PocketBase runtime — must never be committed
+pb_data/
+pb-dev/
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+
+# Editor / OS
+.DS_Store
+*.log
+.vscode/
+.idea/
+
+# rz image-name marker — local, per app (echo my-app > .registryz-name)
+.registryz-name
