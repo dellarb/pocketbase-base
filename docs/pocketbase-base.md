@@ -101,8 +101,11 @@ token locally; server-side revocation is the token-key rotation above.
 
 **Superusers.** `SUPERUSER_IPS` → PocketBase's native superuser IP allowlist;
 `TRUSTED_PROXY_HEADERS` → its trusted-proxy setting (rightmost IP), without
-which the allowlist and rate limits only see the proxy. With
-`APP_ENV=production` superusers also need an emailed code (native MFA).
+which the allowlist and rate limits only see the proxy. **Superuser MFA is
+opt-in** (`SUPERUSER_MFA=off` by default, and it must be stated in production):
+`off` = password plus the allowlist, chosen to avoid a mail-dependent lock-out of
+`/_/`; `on` = password plus an emailed code. With `off`, blocking `/_/` at the
+proxy and a strong password are the only other layers.
 
 **Security fields are server-only.** `role`, `suspended`, `suspended_reason`,
 `deleted_at` cannot be set over REST by anyone (`@request.body.X:isset = false`
@@ -142,19 +145,28 @@ purges do not cascade, and `action` is free text so apps can log their own.
 
 ## 7. Configuration (env, validated at boot)
 
+Two sources, on purpose: **mail settings are configured in `/_/`** (stored in the
+DB, encrypted with `PB_ENCRYPTION_KEY`, and therefore inside the data backup);
+the `SMTP_*` env vars are a fallback that **wins when set** — for a fresh
+instance, or to recover from a broken dashboard. Everything else is env.
+
 See `data.env.example` for the full annotated list. Boot **refuses to start** on:
 missing/unknown `APP_ENV`; bad `PB_PUBLIC_URL`; unknown `AUTH_METHODS`/`AUTH_MFA`;
-MFA without both factors; no SMTP (env or `/_/`) unless `SMTP_REQUIRED=0`, which
-itself is refused with `otp`; out-of-range `AUTH_SESSION_HOURS`/`AUTH_IDLE_MINUTES`;
-malformed `SUPERUSER_IPS`/`TRUSTED_PROXY_HEADERS`; half-set `BOOTSTRAP_ADMIN_*`
+MFA without both factors; unknown `SUPERUSER_MFA` or `SUPERUSER_MFA=on` with a
+single factor or no mail (env or `/_/`); no SMTP (env or `/_/`) unless
+`SMTP_REQUIRED=0`, which itself is refused with `otp`; out-of-range
+`AUTH_SESSION_HOURS`/`AUTH_IDLE_MINUTES`; malformed
+`SUPERUSER_IPS`/`TRUSTED_PROXY_HEADERS`; half-set `BOOTSTRAP_ADMIN_*`
 or a short bootstrap password; a bootstrap email that already has an account
 (without `BOOTSTRAP_RECOVERY=1`); a `PB_ENCRYPTION_KEY` that is set but not 32
 chars; an invalid ladder; users holding unlisted roles.
 
 **`APP_ENV=production`** additionally requires an https `PB_PUBLIC_URL`, a
-`PB_ENCRYPTION_KEY`, SMTP, rate limits on and `SUPERUSER_IPS`; refuses
-`DEV_SUPERUSER_SYNC=1` (also in the entrypoint); and enables superuser MFA.
-MFA for app users stays the operator's choice (`AUTH_MFA`; a warning when off).
+`PB_ENCRYPTION_KEY`, SMTP, rate limits on, `SUPERUSER_IPS` **and an explicit
+`SUPERUSER_MFA`** (no implicit default: `off` is a decision, not a fallthrough);
+refuses `DEV_SUPERUSER_SYNC=1` (also in the entrypoint). MFA for app users stays
+the operator's choice (`AUTH_MFA`; a warning when off), and `SUPERUSER_MFA=off`
+logs a warning naming the compensating controls.
 
 `RATE_LIMITS=on` (default) enables PocketBase's limiter with its defaults plus
 3/min on `requestOTP`, `requestPasswordReset`, `requestVerification`.
@@ -171,10 +183,12 @@ without the marker, e.g. an app adopting the base), boot refuses unless
 1. Apply migrations (`serve` would do it after `onBootstrap`; boot needs the schema).
 2. Validate env; collect every error; throw → container exits non-zero.
 3. Check/sync the role ladder.
-4. Settings: app name/URL (= `PB_PUBLIC_URL`), sender, SMTP, rate limits,
-   superuser IPs, trusted proxy headers.
+4. Settings: app name/URL (= `PB_PUBLIC_URL`), sender and SMTP (env **wins**;
+   when the env says nothing, the values saved in `/_/` are left untouched),
+   rate limits, superuser IPs, trusted proxy headers.
 5. `users`: password/OTP on/off, OTP length 6 / 10 min, MFA rule, token
-   lifetime, mail templates. `_superusers`: token lifetime; OTP + MFA in production.
+   lifetime, mail templates. `_superusers`: token lifetime; OTP + MFA only when
+   `SUPERUSER_MFA=on` (set to `false` otherwise, so an old database converges).
 6. Bootstrap admin, once (refuses an existing account without `BOOTSTRAP_RECOVERY=1`).
 
 Other CLI commands (`superuser upsert`, `migrate`) skip all of it.
@@ -247,7 +261,9 @@ audit log**; note what you did.
 | Mail catcher in the test harness only | Magic links, MFA and invites stay testable offline; the dev instance emails through a real relay, so a template can never ship `SMTP_HOST=mailpit` to production |
 | Rotate tokens on role change | MFA is decided at sign-in only; a promotion must not ride an old password-only token |
 | `APP_ENV=production` flag, fail closed | One switch turns every dev shortcut into a boot error; no separate hardening step to forget |
-| Native superuser IP allowlist + MFA, not a proxy rule alone | The superuser API is on the same origin as the app; hiding `/_/` does not protect it |
+| Native superuser IP allowlist, not a proxy rule alone | The superuser API is on the same origin as the app; hiding `/_/` does not protect it |
+| Superuser MFA off by default, stated explicitly in production | The operator's call (2026-12): an emailed second factor makes `/_/` depend on mail delivery and risks locking the operator out; `SUPERUSER_IPS` + proxy headers + blocking `/_/` upstream are the model. The flag (and `on`) stays so an app can choose otherwise without forking core |
+| Mail configured in `/_/`, env wins as fallback | The operator edits mail in the dashboard, not an env file, so it belongs with the data (encrypted, backed up together); env still overrides for bootstrap and recovery, and never seeds a template |
 | Idle sign-out + CSP, not a session framework | Token stays in the SDK's store; shorten its life, clear it when idle, and stop script that could read it |
 | Bootstrap refuses existing accounts | Adopting the base on a live database must not silently promote someone and reset their password |
 | No pre-release upgrade migrations | Existing apps are replayed onto the base, so legacy data fixes do not belong in it |

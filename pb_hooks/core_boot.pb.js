@@ -7,7 +7,7 @@
 //   3. apply settings from env: app name/URL, sender, SMTP, rate limits,
 //      superuser IP allowlist, trusted proxy headers
 //   4. apply auth config to `users`: password/OTP, MFA rule, token lifetime,
-//      mail templates; in production, MFA for superusers too
+//      mail templates; superuser MFA per SUPERUSER_MFA (default off)
 //   5. bootstrap the first app admin, once (persistent marker in core_meta);
 //      never takes over an existing account unless BOOTSTRAP_RECOVERY=1
 //
@@ -30,9 +30,16 @@ onBootstrap((e) => {
   app.runAllMigrations()
 
   const settings = app.settings()
-  const smtpReady = !!cfg.smtp.host || settings.smtp.enabled
+  // Mail can come from env (SMTP_*) or from the settings saved in /_/. The
+  // dashboard is the normal place to configure it; env only overrides when it
+  // actually says something, so a UI-configured install survives a restart.
+  const smtpEnv = !!cfg.smtp.host
+  const smtpReady = smtpEnv || settings.smtp.enabled
   if (cfg.smtpRequired && !smtpReady) {
-    cfg.errors.push("SMTP is not configured: set SMTP_HOST (or configure it in /_/), or SMTP_REQUIRED=0 for dev/tests")
+    cfg.errors.push("SMTP is not configured: set it in /_/ (Settings > Mail settings), or via SMTP_HOST/SMTP_SENDER_ADDRESS, or SMTP_REQUIRED=0 for dev/tests")
+  }
+  if (cfg.superuserMfa === "on" && !smtpReady) {
+    cfg.errors.push("SUPERUSER_MFA=on needs working SMTP: set it in /_/ or via SMTP_HOST (codes could not be delivered)")
   }
   if (!cfg.encrypted) {
     console.warn("pocketbase-base: PB_ENCRYPTION_KEY is not set; stored settings (e.g. the SMTP password) are not encrypted")
@@ -42,6 +49,14 @@ onBootstrap((e) => {
   }
   if (cfg.production && cfg.mfa === "off") {
     console.warn("pocketbase-base: AUTH_MFA=off in production; consider all (or at least admin)")
+  }
+  if (cfg.production && cfg.superuserMfa === "off") {
+    console.warn("pocketbase-base: SUPERUSER_MFA=off: the superuser API is protected by SUPERUSER_IPS" +
+      (cfg.proxyHeaders.length ? " and " + cfg.proxyHeaders.join(",") : "") + " only. Keep /_/ blocked at the proxy")
+  }
+  if (cfg.production && cfg.superuserIPs.length && !cfg.proxyHeaders.length) {
+    console.warn("pocketbase-base: SUPERUSER_IPS is set without TRUSTED_PROXY_HEADERS; if a proxy sits in front," +
+      " the allowlist sees the proxy's IP (or nothing useful). Set both, or neither")
   }
 
   // --- 2. role ladder ------------------------------------------------------
@@ -65,9 +80,12 @@ onBootstrap((e) => {
   const meta = settings.meta
   meta.appName = cfg.appName
   meta.appURL = cfg.publicUrl
-  if (cfg.senderAddress) meta.senderAddress = cfg.senderAddress
-  if (cfg.senderName) meta.senderName = cfg.senderName
-  if (cfg.smtp.host) {
+  // Sender: env wins when given, otherwise whatever /_/ holds (untouched).
+  if (cfg.senderAddressFromEnv) meta.senderAddress = cfg.senderAddress
+  if (cfg.senderNameFromEnv) meta.senderName = cfg.senderName
+  // SMTP: env wins when SMTP_HOST is set; otherwise leave the dashboard values
+  // exactly as they are (this is the normal case).
+  if (smtpEnv) {
     settings.smtp.enabled = true
     settings.smtp.host = cfg.smtp.host
     settings.smtp.port = cfg.smtp.port
@@ -125,16 +143,15 @@ onBootstrap((e) => {
     "<p>The link and code expire in 10 minutes and work once.</p>\n")
   app.save(users)
 
-  // Superusers: same token lifetime; in production, an emailed code as a
-  // second factor (SMTP is required there).
+  // Superusers: same token lifetime; the emailed second factor is opt-in
+  // (SUPERUSER_MFA=on). Explicit off: a database that booted with it on
+  // converges back without a manual dashboard edit.
   const supers = app.findCollectionByNameOrId("_superusers")
   supers.unmarshalJSON(supers.marshalJSON())
   supers.authToken.duration = cfg.sessionHours * 3600
-  if (cfg.production) {
-    supers.otp.enabled = true
-    supers.mfa.enabled = true
-    supers.mfa.rule = ""
-  }
+  supers.otp.enabled = cfg.superuserMfa === "on"
+  supers.mfa.enabled = cfg.superuserMfa === "on"
+  supers.mfa.rule = ""
   app.save(supers)
 
   // --- 5. first admin, once -----------------------------------------------
@@ -173,7 +190,7 @@ onBootstrap((e) => {
 
   console.log("pocketbase-base: " + cfg.appName + " at " + cfg.publicUrl +
     " | auth=" + cfg.authMethods.join(",") + " mfa=" + cfg.mfa +
-    " smtp=" + (smtpReady ? "on" : "off") + " rateLimits=" + cfg.rateLimits +
+    " superuserMfa=" + cfg.superuserMfa + " smtp=" + (smtpReady ? (smtpEnv ? "env" : "settings") : "off") + " rateLimits=" + cfg.rateLimits +
     " env=" + cfg.appEnv + " session=" + cfg.sessionHours + "h idle=" + cfg.idleMinutes + "m" +
     " superuserIPs=" + (cfg.superuserIPs.join(",") || "any"))
 })

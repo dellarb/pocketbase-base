@@ -104,7 +104,7 @@ export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsD
     return { status: res.status, json }
   }
   const ok = async (p) => { const r = await p; assert.ok(r.status < 300, `${r.status} ${JSON.stringify(r.json)}`); return r.json }
-  // null when superusers need MFA (APP_ENV=production; sign in with signIn(…, '_superusers'))
+  // null when superusers need MFA (SUPERUSER_MFA=on; sign in with signIn(…, '_superusers'))
   // or the test IP is off SUPERUSER_IPS.
   const suAuth = await api('POST', '/api/collections/_superusers/auth-with-password',
     { identity: 'su@example.com', password: 'su-password-123' })

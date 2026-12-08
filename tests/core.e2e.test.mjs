@@ -1,7 +1,8 @@
 // CORE E2E TESTS (pocketbase-base): auth, account administration, field locks,
 // token rotation (suspend, delete, role change), realtime cut-off, MFA, magic
 // link, session lifetime, security headers, boot validation, production mode
-// (superuser MFA + IP allowlist, rate limits, all-user MFA), bootstrap-once and
+// (superuser MFA opt-in + IP allowlist, rate limits, all-user MFA), SMTP
+// precedence (env over /_/), bootstrap-once and
 // bootstrap over existing accounts, rerun-safe migrations. Run: node --test tests/
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
@@ -255,10 +256,12 @@ test('boot refuses bad configuration', { skip: SKIP }, async () => {
     [{ SMTP_HOST: '', SMTP_REQUIRED: '0' }, /SMTP_REQUIRED=0 cannot be used with AUTH_METHODS=otp/],
     [{ AUTH_SESSION_HOURS: '0' }, /AUTH_SESSION_HOURS must be/],
     [{ SUPERUSER_IPS: 'everyone' }, /SUPERUSER_IPS: not an IP/],
+    [{ SUPERUSER_MFA: 'maybe' }, /SUPERUSER_MFA must be off or on/],
+    [{ SUPERUSER_MFA: 'on', AUTH_METHODS: 'password' }, /SUPERUSER_MFA=on needs both factors/],
     // Production refuses every development shortcut at once.
     [{ APP_ENV: 'production', PB_PUBLIC_URL: 'http://app.example.com', PB_ENCRYPTION_KEY: '', AUTH_METHODS: 'password',
       AUTH_MFA: 'off', SMTP_REQUIRED: '0', RATE_LIMITS: 'off', DEV_SUPERUSER_SYNC: '1' },
-    /https in production[\s\S]*PB_ENCRYPTION_KEY is required[\s\S]*SMTP_REQUIRED=0 is not allowed[\s\S]*RATE_LIMITS=off is not allowed[\s\S]*SUPERUSER_IPS is required[\s\S]*DEV_SUPERUSER_SYNC=1 is not allowed/],
+    /https in production[\s\S]*PB_ENCRYPTION_KEY is required[\s\S]*SMTP_REQUIRED=0 is not allowed[\s\S]*SUPERUSER_MFA must be set in production[\s\S]*RATE_LIMITS=off is not allowed[\s\S]*SUPERUSER_IPS is required[\s\S]*DEV_SUPERUSER_SYNC=1 is not allowed/],
   ]
   for (const [extra, pattern] of cases) {
     const r = await boot({ env: env(extra), expectFail: true })
@@ -345,25 +348,29 @@ test('bootstrap never takes over an existing account unless BOOTSTRAP_RECOVERY=1
   }
 })
 
-test('production: superuser MFA and IP allowlist, all-user MFA, rate limits enforced', { skip: SKIP }, async () => {
+test('production: superuser IP allowlist (no MFA by default), all-user MFA, rate limits enforced', { skip: SKIP }, async () => {
   const prodEnv = (extra = {}) => env({
     APP_ENV: 'production', PB_PUBLIC_URL: 'https://app.example.com', AUTH_MFA: 'all', RATE_LIMITS: 'on',
+    SUPERUSER_MFA: 'off',
     SUPERUSER_IPS: '127.0.0.1/32,::1', TRUSTED_PROXY_HEADERS: 'X-Forwarded-For', AUTH_SESSION_HOURS: '2', ...extra,
   })
   let prod = await boot({ env: prodEnv() })
   temps.push(prod.dataDir)
   try {
-    assert.equal(prod.su, null, 'a superuser password alone is not enough')
-    await sleep(3100) // PocketBase's default "*:auth" limit is 2 per 3 seconds
-    const su = await login(prod, mail, 'su@example.com', 'su-password-123', '_superusers')
-    const settings = await prod.ok(prod.api('GET', '/api/settings', undefined, su))
+    // SUPERUSER_MFA=off: the password is the whole superuser factor. The
+    // allowlist is what protects it.
+    assert.ok(prod.su, 'a superuser password alone signs in when SUPERUSER_MFA=off')
+    const settings = await prod.ok(prod.api('GET', '/api/settings', undefined, prod.su))
     assert.deepEqual(settings.superuserIPs, ['127.0.0.1/32', '::1'])
     assert.deepEqual(settings.trustedProxy.headers, ['X-Forwarded-For'])
     assert.equal(settings.rateLimits.enabled, true)
-    const users = await prod.ok(prod.api('GET', '/api/collections/users', undefined, su))
+    const users = await prod.ok(prod.api('GET', '/api/collections/users', undefined, prod.su))
     assert.equal(users.authToken.duration, 7200)
     assert.equal(users.mfa.enabled, true)
     assert.equal(users.mfa.rule, '', 'AUTH_MFA=all: everyone')
+    const supers = await prod.ok(prod.api('GET', '/api/collections/_superusers', undefined, prod.su))
+    assert.equal(supers.mfa.enabled, false, 'SUPERUSER_MFA=off: no second factor')
+    assert.equal(supers.otp.enabled, false)
     await sleep(3100)
 
     // AUTH_MFA=all: an ordinary account needs the second factor too.
@@ -384,9 +391,79 @@ test('production: superuser MFA and IP allowlist, all-user MFA, rate limits enfo
     // Off the allowlist, even a valid superuser token is refused.
     prod.stop()
     prod = await boot({ dataDir: prod.dataDir, env: prodEnv({ SUPERUSER_IPS: '10.0.0.0/8' }) })
-    const blocked = await prod.api('GET', '/api/settings', undefined, su)
+    const blocked = await prod.api('GET', '/api/settings', undefined, prod.su)
     assert.ok(blocked.status === 401 || blocked.status === 403, `superuser from a non-allowed IP: ${blocked.status}`)
   } finally {
     prod.stop()
+  }
+})
+
+test('production: SUPERUSER_MFA=on still asks for an emailed code', { skip: SKIP }, async () => {
+  const prod = await boot({ env: env({
+    APP_ENV: 'production', PB_PUBLIC_URL: 'https://app.example.com', AUTH_MFA: 'all', RATE_LIMITS: 'on',
+    SUPERUSER_MFA: 'on', SUPERUSER_IPS: '127.0.0.1/32,::1', AUTH_SESSION_HOURS: '2',
+  }) })
+  temps.push(prod.dataDir)
+  try {
+    assert.equal(prod.su, null, 'password alone is not enough with SUPERUSER_MFA=on')
+    const su = await login(prod, mail, 'su@example.com', 'su-password-123', '_superusers')
+    const supers = await prod.ok(prod.api('GET', '/api/collections/_superusers', undefined, su))
+    assert.equal(supers.mfa.enabled, true)
+    assert.equal(supers.otp.enabled, true)
+  } finally {
+    prod.stop()
+  }
+})
+
+test('SMTP: env wins over /_/, and an untouched UI config survives a restart', { skip: SKIP }, async () => {
+  // Its own instance: this test restarts three times and must not depend on
+  // whatever state the shared `pb` is in.
+  const clean = env({ SMTP_HOST: '', SMTP_PORT: '', SMTP_USERNAME: '', SMTP_PASSWORD: '', SMTP_TLS: '',
+    SMTP_SENDER_ADDRESS: '', SMTP_SENDER_NAME: '' })
+  const dataDir = mkdtempSync(join(tmpdir(), 'pbb-smtp-e2e-'))
+  temps.push(dataDir)
+
+  // 1. Env seeds the settings when the dashboard has none.
+  let inst = await boot({ dataDir, env: env() })
+  try {
+    assert.equal((await inst.ok(inst.api('GET', '/api/settings', undefined, inst.su))).smtp.host, '127.0.0.1')
+  } finally {
+    inst.stop()
+  }
+
+  // 2. A dashboard edit wins when the env says nothing about SMTP.
+  inst = await boot({ dataDir, env: clean })
+  try {
+    const current = await inst.ok(inst.api('GET', '/api/settings', undefined, inst.su))
+    await inst.ok(inst.api('PATCH', '/api/settings', {
+      smtp: { ...current.smtp, enabled: true, host: 'smtp.ui.example', port: 2525, username: 'ui', password: 'ui-pass', tls: true },
+      meta: { ...current.meta, senderAddress: 'ui@example.com', senderName: 'UI Sender' },
+    }, inst.su))
+    assert.equal((await inst.ok(inst.api('GET', '/api/settings', undefined, inst.su))).smtp.host, 'smtp.ui.example')
+  } finally {
+    inst.stop()
+  }
+
+  // 3. Restart with the same clean env: the UI values are untouched, not reverted.
+  inst = await boot({ dataDir, env: clean })
+  try {
+    const s = await inst.ok(inst.api('GET', '/api/settings', undefined, inst.su))
+    assert.equal(s.smtp.host, 'smtp.ui.example')
+    assert.equal(s.smtp.port, 2525)
+    assert.equal(s.meta.senderAddress, 'ui@example.com')
+    assert.equal(s.meta.senderName, 'UI Sender')
+  } finally {
+    inst.stop()
+  }
+
+  // 4. Env (when set) wins over the stored config on the next boot.
+  inst = await boot({ dataDir, env: env() })
+  try {
+    const s = await inst.ok(inst.api('GET', '/api/settings', undefined, inst.su))
+    assert.equal(s.smtp.host, '127.0.0.1')
+    assert.equal(s.smtp.port, mail.smtp)
+    assert.equal(s.meta.senderAddress, 'noreply@example.com')
+  } finally {
+    inst.stop()
   }
 })

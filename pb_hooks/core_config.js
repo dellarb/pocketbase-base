@@ -12,12 +12,16 @@
 //   AUTH_MFA                 off | all | <role>  (default off); needs password AND otp
 //   AUTH_SESSION_HOURS       token lifetime, 1-720 (default 8); each refresh starts a new one
 //   AUTH_IDLE_MINUTES        browser signs out after this much inactivity, 0 = never (default 30)
-//   SMTP_HOST/PORT/USERNAME/PASSWORD/TLS     optional; configures PocketBase SMTP
-//   SMTP_SENDER_ADDRESS/SENDER_NAME          sender for every mail
+//   SMTP_HOST/PORT/USERNAME/PASSWORD/TLS     optional; OVERRIDES the SMTP settings saved in
+//                            /_/. Configure mail in the dashboard; use these as a fallback
+//                            for a fresh database or a broken dashboard
+//   SMTP_SENDER_ADDRESS/SENDER_NAME          sender for every mail (same: overrides /_/)
 //   SMTP_REQUIRED            1 (default) | 0 — 0 allows booting without SMTP (dev/tests,
 //                            password-only); refused in production or with otp
 //   RATE_LIMITS              on (default) | off (refused in production)
 //   SUPERUSER_IPS            IPs/CIDRs allowed to use superuser APIs (required in production)
+//   SUPERUSER_MFA            off (default) | on — emailed code as a second superuser factor.
+//                            Must be set explicitly in production (no implicit default)
 //   TRUSTED_PROXY_HEADERS    e.g. X-Forwarded-For: client-IP header set by your proxy
 //   BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD   first app admin, once only
 //   BOOTSTRAP_RECOVERY       1 lets the bootstrap take over an existing account
@@ -104,12 +108,32 @@ function read() {
   if (cfg.smtp.host && !(cfg.smtp.port > 0)) errors.push("SMTP_PORT must be a number")
   cfg.senderAddress = env("SMTP_SENDER_ADDRESS", "")
   cfg.senderName = env("SMTP_SENDER_NAME", cfg.appName)
+  // Only write sender fields from env when env actually set them, so a UI edit
+  // in /_/ is not reverted on every restart.
+  cfg.senderAddressFromEnv = !!cfg.senderAddress
+  cfg.senderNameFromEnv = !!env("SMTP_SENDER_NAME", "")
   if (cfg.smtp.host && !/^[^\s@]+@[^\s@]+$/.test(cfg.senderAddress)) {
     errors.push("SMTP_SENDER_ADDRESS is required when SMTP_HOST is set")
   }
   cfg.smtpRequired = env("SMTP_REQUIRED", "1") !== "0"
   if (!cfg.smtpRequired && prod) errors.push("SMTP_REQUIRED=0 is not allowed in production")
   if (!cfg.smtpRequired && cfg.otp) errors.push("SMTP_REQUIRED=0 cannot be used with AUTH_METHODS=otp: codes could not be delivered")
+
+  cfg.superuserMfa = env("SUPERUSER_MFA", "off")
+  if (cfg.superuserMfa !== "off" && cfg.superuserMfa !== "on") {
+    errors.push("SUPERUSER_MFA must be off or on (got " + JSON.stringify(cfg.superuserMfa) + ")")
+  }
+  // No implicit default in production: the operator must say which one they
+  // want. `off` is a deliberate choice (IP allowlist + proxy only), not a
+  // fallthrough, and `on` must not be silently dropped by a typo elsewhere.
+  if (prod && !env("SUPERUSER_MFA", "")) {
+    errors.push("SUPERUSER_MFA must be set in production: off (IP allowlist only) or on (emailed code too)")
+  }
+  if (cfg.superuserMfa === "on" && !(cfg.password && cfg.otp)) {
+    errors.push("SUPERUSER_MFA=on needs both factors: set AUTH_METHODS=password,otp")
+  }
+  // Whether mail can actually be sent (env or stored /_/) is checked in
+  // core_boot, where the saved settings are readable.
 
   cfg.rateLimits = env("RATE_LIMITS", "on")
   if (cfg.rateLimits !== "on" && cfg.rateLimits !== "off") errors.push("RATE_LIMITS must be on or off")

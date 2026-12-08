@@ -18,8 +18,9 @@ CORE DOC (pocketbase-base). Applies to every app built on the base.
 1. Build and publish from the repo: `docker build` + `docker push` to your registry.
 2. On the host: `docker compose pull && docker compose up -d`.
 3. Check: `docker compose logs pocketbase | grep pocketbase-base` shows the
-   one-line summary (env, auth methods, MFA, SMTP, rate limits, session,
-   superuser IPs). A config problem stops the container with every error listed.
+   one-line summary (env, auth methods, MFA, superuser MFA, where SMTP came
+   from — `env`, `settings` or `off` — rate limits, session, superuser IPs). A
+   config problem stops the container with every error listed.
 
 Migrations apply on start. **Rollback** = redeploy the previous image tag
 **and** restore the backup taken before the upgrade (migrations are not run
@@ -33,12 +34,13 @@ Set **`APP_ENV=production`**. Boot then refuses to start unless:
 |---|---|
 | `PB_PUBLIC_URL` | `https://` origin |
 | `PB_ENCRYPTION_KEY` | set, 32 characters |
-| SMTP | configured (`SMTP_*` + `SMTP_SENDER_ADDRESS`, or in `/_/`); `SMTP_REQUIRED=0` refused |
+| SMTP | configured in `/_/` (Settings > Mail settings + sender), or via `SMTP_*` + `SMTP_SENDER_ADDRESS` as a fallback; `SMTP_REQUIRED=0` refused |
 | `RATE_LIMITS` | not `off` |
 | `SUPERUSER_IPS` | set: the admin network/VPN that may use the superuser API |
+| `SUPERUSER_MFA` | stated explicitly: `off` (default everywhere; password + allowlist) or `on` (emailed code too) |
 | `DEV_SUPERUSER_SYNC` | not `1` (the entrypoint refuses it before PocketBase starts) |
 
-and it turns on an emailed code as a second factor for **superusers**.
+It does **not** add a second factor to superusers by itself: say which you want.
 
 Also choose:
 
@@ -68,12 +70,28 @@ own controls:
 
 - `SUPERUSER_IPS`: PocketBase refuses every superuser request from any other IP.
   It only sees real client IPs if `TRUSTED_PROXY_HEADERS` is set (below).
-- MFA for superusers (production): password plus a code mailed to the
-  superuser's address. Give superusers real, monitored addresses.
+- **Superuser MFA is off by default** (`SUPERUSER_MFA=off`, and production
+  requires the value to be stated). The trade: no lock-out when mail is down,
+  but the password is the only secret. Set `SUPERUSER_MFA=on` to require an
+  emailed code as well (needs working SMTP and real, monitored addresses).
+  With `off`, block `/_/` at the proxy too (below) and use a long unique
+  password.
 - Create superusers from the host:
   `docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert EMAIL PASS --dir=/pb_data --encryptionEnv=PB_ENCRYPTION_KEY`.
 
-Restricting `/_/` at the proxy as well (below) is still worthwhile.
+Restricting `/_/` at the proxy as well (below) is still worthwhile, and with
+`SUPERUSER_MFA=off` it is the main extra layer.
+
+## Mail settings
+
+Configure SMTP in the dashboard: `/_/` > Settings > Mail settings, plus the
+sender address in Application settings. It is stored in the database, encrypted
+with `PB_ENCRYPTION_KEY`, and backed up with it.
+
+The `SMTP_*` env vars are a **fallback that wins when set**: fill them only to
+bootstrap a fresh instance or when the dashboard is broken, and remove them
+once mail works again. Leaving `SMTP_HOST` empty (the norm) means the stored
+settings are used and never overwritten on restart.
 
 ## Sessions
 
@@ -127,8 +145,8 @@ app.example.com {
 ## Backup
 
 Everything is in `data/`. **Back up `app.env` too**: without `PB_ENCRYPTION_KEY`
-the stored settings (SMTP password) cannot be decrypted. Backups hold every
-record in plain form: store them encrypted and access-controlled.
+the stored settings (the dashboard's SMTP password) cannot be decrypted.
+Backups hold every record in plain form: store them encrypted and access-controlled.
 
 **Option A: consistent file copy (simplest).**
 
@@ -169,5 +187,7 @@ newer; migrations bring it forward, never back).
 2. On another machine/dir, restore it with the same image and a copy of `app.env`
    with `PB_PUBLIC_URL` changed to the drill URL (and `APP_ENV=development` if
    the drill URL is not https or `SUPERUSER_IPS` does not fit the drill host).
-   Keep SMTP pointed at a relay: magic links and MFA codes need it.
+   Keep SMTP pointed at a relay: magic links and MFA codes need it. If mail is
+   configured in `/_/` only, check whether the restored instance can actually
+   send (Settings > Mail settings has a test), or set `SMTP_*` for the drill.
 3. Sign in, open Accounts and a business page. Record the date in the app's README.
