@@ -1,6 +1,11 @@
 # Dev instance. Copy this folder to ../dev-app (outside the repo), then:
-#   cp ../repo/.env.example data/app.env   # and fill it in (see README)
-#   docker compose up -d
+#   cp ../repo/data.env.example data/app.env   # and fill it in (see README)
+#   ../repo/scripts/dev.sh pb                  # or: docker compose --env-file data/app.env up -d
+#
+# data/app.env is the ONLY env file: it configures PocketBase (env_file below)
+# and the host wiring (PB_BIND, MAILPIT_BIND, PB_IMAGE — Compose interpolation,
+# which needs --env-file data/app.env; plain `docker compose up` uses the
+# defaults below).
 #
 # Mailpit catches every email (invites, magic links, MFA codes, resets):
 #   web UI  http://localhost:8025      SMTP for app.env: SMTP_HOST=mailpit SMTP_PORT=1025

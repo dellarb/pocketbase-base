@@ -19,13 +19,13 @@ SERVE="serve --http=0.0.0.0:${PORT} --dir=${DIR} --publicDir=/pb_public --hooksD
 #
 # PocketBase itself has no env-var superuser bootstrap — only the `superuser`
 # CLI subcommand and the /_/ first-run prompt create one. Without this, the
-# DEV_SUPERUSER_* values in app.env are inert and silently drift from the
+# DEV_SUPERUSER_* values in data/app.env are inert and silently drift from the
 # password actually stored in data.db (that drift is what made `/_/` reject a
 # password that looked correct in the file).
 #
 # `upsert` matches on email: creates the superuser if absent, resets the
-# password if present. So app.env is authoritative — a password changed in the
-# dashboard is reverted on the next restart, by design.
+# password if present. So data/app.env is authoritative — a password changed in
+# the dashboard is reverted on the next restart, by design.
 #
 # Opt-in via DEV_SUPERUSER_SYNC=1 so a production env file that happens to
 # carry these values does not silently force a password there.

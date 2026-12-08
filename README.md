@@ -16,7 +16,7 @@ audit trail**, in one container (PocketBase 0.42.2 + React/Vite/TypeScript).
 cd repo
 docker build -t pocketbase-base:latest .          # or: rz --here
 cp -r dev-app.example ../dev-app && mkdir -p ../dev-app/data
-cp .env.example ../dev-app/data/app.env           # then edit, at least:
+cp data.env.example ../dev-app/data/app.env      # then edit, at least:
 #   PB_PUBLIC_URL=http://localhost:8095   PB_ENCRYPTION_KEY=$(openssl rand -hex 16)
 #   SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SENDER_ADDRESS=noreply@example.com
 #   BOOTSTRAP_ADMIN_EMAIL=you@example.com BOOTSTRAP_ADMIN_PASSWORD=<10+ chars>
@@ -30,7 +30,9 @@ scripts/dev.sh                                    # PocketBase (image) + Vite on
 | PocketBase dashboard (superuser) | http://localhost:8095/_/ |
 | Mailpit (every email: invites, magic links, codes) | http://localhost:8025/ |
 
-Ports are set in `../dev-app/.env` (`PB_BIND`, `MAILPIT_BIND`).
+Ports are set in `../dev-app/data/app.env` (`PB_BIND`, `MAILPIT_BIND`,
+`PB_IMAGE`) — the same file that configures PocketBase; `scripts/dev.sh` passes
+it to Compose. There is no `.env`.
 
 ## Commands
 

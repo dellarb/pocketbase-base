@@ -56,7 +56,7 @@ app changes behaviour only through the app-owned files below. A few files are
 | `tests/harness.mjs`, `tests/core.e2e.test.mjs`, `tests/image.e2e.test.mjs`, `tests/fixtures/` | core | core tests mount core files only + a fixture ladder |
 | `tests/app.*.test.mjs` | **app** | the app's tests, on its real hooks/migrations (starter: `app.example.test.mjs`) |
 | `docker/entrypoint.sh`, `scripts/dev.sh`, `dev-app.example/` | core | |
-| `Dockerfile`, `frontend/package.json`, `package-lock.json`, `frontend/index.html`, `.env.example`, `README.md` | **shared** | edit if needed; expect conflicts |
+| `Dockerfile`, `frontend/package.json`, `package-lock.json`, `frontend/index.html`, `data.env.example`, `scripts/dev.sh`, `README.md` | **shared** | edit if needed; expect conflicts |
 | `docs/pocketbase-base.md`, `docs/production.md` | core | apps document themselves in README/their own docs |
 | `CHANGELOG.md` | core | base releases |
 
@@ -123,7 +123,7 @@ purges do not cascade, and `action` is free text so apps can log their own.
 
 ## 7. Configuration (env, validated at boot)
 
-See `.env.example` for the full annotated list. Boot **refuses to start** on:
+See `data.env.example` for the full annotated list. Boot **refuses to start** on:
 bad `PB_PUBLIC_URL`; unknown `AUTH_METHODS`/`AUTH_MFA`; MFA without both
 factors; no SMTP (env or `/_/`) unless `SMTP_REQUIRED=0`; half-set
 `BOOTSTRAP_ADMIN_*` or a short bootstrap password; a `PB_ENCRYPTION_KEY` that is
