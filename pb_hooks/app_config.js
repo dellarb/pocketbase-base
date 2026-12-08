@@ -24,4 +24,10 @@ module.exports = {
 
   /** Role given to an invited account when the admin does not pick one. */
   defaultRole: "user",
+
+  /**
+   * Optional: replace the core Content-Security-Policy (core_routes.pb.js) when
+   * the app loads anything from another origin. Keep script-src 'self'.
+   */
+  // contentSecurityPolicy: "default-src 'self'; ...",
 }

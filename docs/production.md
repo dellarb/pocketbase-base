@@ -6,7 +6,7 @@ CORE DOC (pocketbase-base). Applies to every app built on the base.
 
 ```
 <app>/                       on the host, no git checkout needed
-├── docker-compose.yml       from dev-app.example/ (edit ports if taken)
+├── docker-compose.yml       from dev-app.example/ (edit image tag and ports)
 └── data/                    the ONLY state: back this up
     ├── data.db (+ -wal/-shm), auxiliary.db
     ├── storage/             uploaded files
@@ -15,35 +15,100 @@ CORE DOC (pocketbase-base). Applies to every app built on the base.
 
 ## Deploy
 
-1. Build and publish from the repo: `rz --here --push` (or `docker build` + `docker push`).
+1. Build and publish from the repo: `docker build` + `docker push` to your registry.
 2. On the host: `docker compose pull && docker compose up -d`.
 3. Check: `docker compose logs pocketbase | grep pocketbase-base` shows the
-   one-line summary (auth methods, MFA, SMTP, rate limits). A config problem
-   stops the container with every error listed.
+   one-line summary (env, auth methods, MFA, SMTP, rate limits, session,
+   superuser IPs). A config problem stops the container with every error listed.
 
 Migrations apply on start. **Rollback** = redeploy the previous image tag
 **and** restore the backup taken before the upgrade (migrations are not run
 down automatically).
 
-Production `app.env` minimum: `PB_PUBLIC_URL` (the HTTPS origin),
-`PB_ENCRYPTION_KEY`, `SMTP_*` + `SMTP_SENDER_ADDRESS`, `AUTH_METHODS`,
-`AUTH_MFA` (recommend `admin`). First boot only: `BOOTSTRAP_ADMIN_*`, then remove them.
-Leave `DEV_SUPERUSER_SYNC` unset. Host wiring is literal in `docker-compose.yml`
-(published port, image tag): Compose cannot interpolate `${...}` from `env_file`,
-so a value placed in `app.env` would be silently ignored. Only `PUID`/`PGID`
-still interpolate, from the shell or a `.env` (`${PUID:-1000}` defaults are fine).
-Put the proxy in front of the published port, not `app.env`'s `PB_PUBLIC_URL`.
+## Production `app.env`
+
+Set **`APP_ENV=production`**. Boot then refuses to start unless:
+
+| Setting | Production rule |
+|---|---|
+| `PB_PUBLIC_URL` | `https://` origin |
+| `PB_ENCRYPTION_KEY` | set, 32 characters |
+| SMTP | configured (`SMTP_*` + `SMTP_SENDER_ADDRESS`, or in `/_/`); `SMTP_REQUIRED=0` refused |
+| `RATE_LIMITS` | not `off` |
+| `SUPERUSER_IPS` | set: the admin network/VPN that may use the superuser API |
+| `DEV_SUPERUSER_SYNC` | not `1` (the entrypoint refuses it before PocketBase starts) |
+
+and it turns on an emailed code as a second factor for **superusers**.
+
+Also choose:
+
+- `AUTH_METHODS` and `AUTH_MFA`: MFA is the operator's call per app; `all` for
+  anything sensitive, at least `admin`. Boot logs a warning when it is `off`.
+- `AUTH_SESSION_HOURS` (default 8) and `AUTH_IDLE_MINUTES` (default 30): see
+  [Sessions](#sessions).
+- `TRUSTED_PROXY_HEADERS`: see [Reverse proxy](#reverse-proxy).
+- First boot only: `BOOTSTRAP_ADMIN_*`, then remove them.
+
+Host wiring is literal in `docker-compose.yml` (published port, image tag):
+Compose cannot interpolate `${...}` from `env_file`, so a value placed in
+`app.env` would be silently ignored. Only `PUID`/`PGID` still interpolate, from
+the shell or a `.env` (`${PUID:-1000}` defaults are fine).
+
+**What the encryption key does not cover.** `PB_ENCRYPTION_KEY` encrypts
+PocketBase's stored settings (SMTP password, S3 keys) only. The database,
+uploaded files and backups are plain files: protect them with disk encryption,
+host access control and encrypted, access-controlled backup storage.
+
+## Superusers
+
+The `/_/` dashboard is only the UI; the superuser **API** is at
+`/api/collections/_superusers/*`, `/api/settings`, etc. on the same origin, so
+hiding `/_/` at the proxy alone does not protect it. The base uses PocketBase's
+own controls:
+
+- `SUPERUSER_IPS`: PocketBase refuses every superuser request from any other IP.
+  It only sees real client IPs if `TRUSTED_PROXY_HEADERS` is set (below).
+- MFA for superusers (production): password plus a code mailed to the
+  superuser's address. Give superusers real, monitored addresses.
+- Create superusers from the host:
+  `docker compose exec pocketbase /usr/local/bin/pocketbase superuser upsert EMAIL PASS --dir=/pb_data --encryptionEnv=PB_ENCRYPTION_KEY`.
+
+Restricting `/_/` at the proxy as well (below) is still worthwhile.
+
+## Sessions
+
+The frontend keeps the PocketBase token in `localStorage` (the SDK default).
+
+- **Lifetime**: `AUTH_SESSION_HOURS`. Every auth-refresh issues a new token of
+  that length, so an active user stays signed in; a copied token dies within
+  that time unless the account is changed (below).
+- **Idle sign-out**: the browser signs out after `AUTH_IDLE_MINUTES` without
+  activity, across all tabs, including when a closed browser is reopened.
+- **Server-side cut-off**: suspending, deleting or changing the role of an
+  account rotates its token key, so every token it holds, anywhere, stops
+  working at once (and open realtime subscriptions stop receiving). Changing
+  a password does the same. Signing out in the browser only forgets the token
+  on that device.
+- **Content-Security-Policy**: every non-dashboard response carries a strict
+  CSP (`script-src 'self'`, `frame-ancestors 'none'`) plus `nosniff`,
+  `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`, so injected or
+  third-party script cannot run and read the token. An app that loads
+  resources from another origin sets `contentSecurityPolicy` in `app_config.js`.
 
 ## Reverse proxy
 
 Terminate TLS in front (Caddy, nginx, Traefik) and proxy everything to the
-container's port 8090. `PB_PUBLIC_URL` must be the public origin, since every emailed
+container's port. `PB_PUBLIC_URL` must be the public origin, since every emailed
 link is built from it.
 
-- Restrict `/_/` (the superuser dashboard) to an admin network or VPN, or do
-  not expose it at all and use an SSH tunnel.
-- If the proxy is the only client, set PocketBase's "trusted proxy" headers in
-  `/_/` → Settings so rate limits see real client IPs, not the proxy's.
+- Publish the container port on `127.0.0.1` only (as `dev-app.example` does), so
+  the proxy is the only way in.
+- Set `TRUSTED_PROXY_HEADERS=X-Forwarded-For` (or the header your proxy sets).
+  Without it, rate limits and `SUPERUSER_IPS` see the proxy's IP for everyone.
+  The base trusts the **rightmost** address, the one your proxy appended, so a
+  client cannot forge it — as long as nothing reaches PocketBase except the proxy.
+- Restrict `/_/` to an admin network or VPN too, or do not expose it at all and
+  use an SSH tunnel.
 
 Caddy example:
 
@@ -62,7 +127,8 @@ app.example.com {
 ## Backup
 
 Everything is in `data/`. **Back up `app.env` too**: without `PB_ENCRYPTION_KEY`
-the stored settings (SMTP password) cannot be decrypted.
+the stored settings (SMTP password) cannot be decrypted. Backups hold every
+record in plain form: store them encrypted and access-controlled.
 
 **Option A: consistent file copy (simplest).**
 
@@ -101,5 +167,7 @@ newer; migrations bring it forward, never back).
 
 1. Take a backup of production.
 2. On another machine/dir, restore it with the same image and a copy of `app.env`
-   with `PB_PUBLIC_URL` changed to the drill URL and `SMTP_REQUIRED=0`.
+   with `PB_PUBLIC_URL` changed to the drill URL (and `APP_ENV=development` if
+   the drill URL is not https or `SUPERUSER_IPS` does not fit the drill host).
+   Keep SMTP pointed at a relay: magic links and MFA codes need it.
 3. Sign in, open Accounts and a business page. Record the date in the app's README.

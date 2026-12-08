@@ -28,7 +28,7 @@ before(async () => {
   const port = await freePort()
   base = `http://127.0.0.1:${port}`
   id = run({
-    PB_PORT: port, PB_PUBLIC_URL: base, PB_ENCRYPTION_KEY: 'img-test-key-0123456789abcdefghi',
+    APP_ENV: 'development', PB_PORT: port, PB_PUBLIC_URL: base, PB_ENCRYPTION_KEY: 'img-test-key-0123456789abcdefghi',
     SMTP_REQUIRED: '0', DEV_SUPERUSER_SYNC: '1', DEV_SUPERUSER_EMAIL: 'su@example.com', DEV_SUPERUSER_PASSWORD: 'su-password-123',
   }, true)
   for (let i = 0; i < 80; i++) {
@@ -44,8 +44,9 @@ after(() => {
 })
 
 test('image serves the app, the API and the build id', { skip: SKIP }, async () => {
-  const html = await (await fetch(base + '/')).text()
-  assert.match(html, /<div id="root">/)
+  const page = await fetch(base + '/')
+  assert.match(await page.text(), /<div id="root">/)
+  assert.match(page.headers.get('content-security-policy') || '', /script-src 'self'/, 'the app page carries the CSP')
   const deep = await fetch(base + '/notes/some-id')
   assert.equal(deep.status, 200, 'SPA fallback for deep links')
   const version = await (await fetch(base + '/version.json')).json()
@@ -63,9 +64,13 @@ test('image exits non-zero on bad configuration', { skip: SKIP }, async () => {
   const keep = dir
   dir = mkdtempSync(join(tmpdir(), 'pbb-img-bad-'))
   chmodSync(dir, 0o777)
-  const r = run({ PB_PORT: await freePort(), PB_PUBLIC_URL: 'nope', SMTP_REQUIRED: '0' }, false)
+  const r = run({ APP_ENV: 'development', PB_PORT: await freePort(), PB_PUBLIC_URL: 'nope', SMTP_REQUIRED: '0' }, false)
+  // The entrypoint refuses the dev superuser sync in production before PocketBase runs.
+  const sync = run({ APP_ENV: 'production', DEV_SUPERUSER_SYNC: '1', DEV_SUPERUSER_EMAIL: 'su@example.com', DEV_SUPERUSER_PASSWORD: 'su-password-123' }, false)
   rmSync(dir, { recursive: true, force: true })
   dir = keep
   assert.notEqual(r.status, 0)
   assert.match(String(r.stdout) + String(r.stderr) + String(r.error ?? ''), /refusing to start/)
+  assert.notEqual(sync.status, 0)
+  assert.match(String(sync.stderr), /DEV_SUPERUSER_SYNC=1 is not allowed with APP_ENV=production/)
 })

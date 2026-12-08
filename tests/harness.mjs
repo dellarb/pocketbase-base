@@ -23,7 +23,7 @@ export function freePort() {
     const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)) })
   })
 }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export async function startMailpit() {
   const smtp = await freePort()
@@ -104,8 +104,11 @@ export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsD
     return { status: res.status, json }
   }
   const ok = async (p) => { const r = await p; assert.ok(r.status < 300, `${r.status} ${JSON.stringify(r.json)}`); return r.json }
-  const su = (await ok(api('POST', '/api/collections/_superusers/auth-with-password',
-    { identity: 'su@example.com', password: 'su-password-123' }))).token
+  // null when superusers need MFA (APP_ENV=production; sign in with signIn(…, '_superusers'))
+  // or the test IP is off SUPERUSER_IPS.
+  const suAuth = await api('POST', '/api/collections/_superusers/auth-with-password',
+    { identity: 'su@example.com', password: 'su-password-123' })
+  const su = suAuth.status === 200 ? suAuth.json.token : null
 
   return {
     base, dataDir: dir, api, ok, su, logs,
@@ -133,19 +136,60 @@ export function coreOnlyDirs() {
   return { hooks, migrations, cleanup: () => { rmSync(hooks, { recursive: true, force: true }); rmSync(migrations, { recursive: true, force: true }) } }
 }
 
-/** Password sign-in, completing email-code MFA through Mailpit when challenged. */
-export async function signIn(pb, mail, email, password) {
+/**
+ * Password sign-in, completing email-code MFA through Mailpit when challenged.
+ * `collection` may be `_superusers` (PocketBase's own OTP mail template).
+ */
+export async function signIn(pb, mail, email, password, collection = 'users') {
   const since = new Date().toISOString()
-  const first = await pb.api('POST', '/api/collections/users/auth-with-password', { identity: email, password })
+  const first = await pb.api('POST', `/api/collections/${collection}/auth-with-password`, { identity: email, password })
   if (first.status === 200) return first.json.token
   assert.equal(first.status, 401, JSON.stringify(first.json))
   const mfaId = first.json.mfaId
   assert.ok(mfaId, 'expected an MFA challenge')
-  const { otpId } = await pb.ok(pb.api('POST', '/api/collections/users/request-otp', { email }))
-  const m = await mail.latest(email, /sign-in code/, since)
-  const code = m.text.match(/code: (\d{6})/)[1]
-  const done = await pb.ok(pb.api('POST', '/api/collections/users/auth-with-otp', { otpId, password: code, mfaId }))
+  const { otpId } = await pb.ok(pb.api('POST', `/api/collections/${collection}/request-otp`, { email }))
+  const m = await mail.latest(email, collection === 'users' ? /sign-in code/ : /./, since)
+  const code = (collection === 'users' ? m.text.match(/code: (\d{6})/) : m.text.match(/\b(\d{6,})\b/))[1]
+  const done = await pb.ok(pb.api('POST', `/api/collections/${collection}/auth-with-otp`, { otpId, password: code, mfaId }))
   return done.token
+}
+
+/**
+ * A realtime (SSE) client subscribed to `topics` with `token`. `events` fills
+ * as messages arrive ({ event, data }); call `close()` when done.
+ */
+export async function realtime(pb, token, topics) {
+  const ctrl = new AbortController()
+  const res = await fetch(pb.base + '/api/realtime', { signal: ctrl.signal })
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  const events = []
+  let connect
+  const connected = new Promise((r) => { connect = r })
+  void (async () => {
+    let buf = ''
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buf += dec.decode(value, { stream: true })
+        let i
+        while ((i = buf.indexOf('\n\n')) !== -1) {
+          const ev = {}
+          for (const line of buf.slice(0, i).split('\n')) {
+            const m = line.match(/^(\w+):(.*)$/)
+            if (m) ev[m[1]] = (ev[m[1]] ?? '') + m[2].trim()
+          }
+          buf = buf.slice(i + 2)
+          if (ev.event === 'PB_CONNECT') connect(JSON.parse(ev.data).clientId)
+          else events.push({ event: ev.event, data: ev.data ? JSON.parse(ev.data) : null })
+        }
+      }
+    } catch { /* aborted */ }
+  })()
+  const clientId = await connected
+  await pb.ok(pb.api('POST', '/api/realtime', { clientId, subscriptions: topics }, token))
+  return { events, close: () => ctrl.abort() }
 }
 
 /** Invite through the admin route and accept through the mailed link. Returns the user id. */
@@ -163,6 +207,7 @@ export async function inviteAndAccept(pb, mail, adminToken, email, role, passwor
 /** Env for a test instance wired to Mailpit, with a bootstrap admin. */
 export function testEnv(mail, extra = {}) {
   return {
+    APP_ENV: 'development',
     AUTH_METHODS: 'password,otp',
     AUTH_MFA: 'admin',
     SMTP_HOST: '127.0.0.1',

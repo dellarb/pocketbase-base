@@ -113,7 +113,7 @@ export function AccountAdmin() {
                             value={row.role}
                             disabled={busy || isSelf}
                             title={isSelf ? 'You cannot change your own role' : undefined}
-                            onChange={(e) => run(row.id, () => adminApi.setRole(row.id, e.target.value), 'Role updated.')}
+                            onChange={(e) => run(row.id, () => adminApi.setRole(row.id, e.target.value), 'Role updated. They are signed out and must sign in again.')}
                           >
                             {config.roles.map((r) => (
                               <option key={r.value} value={r.value}>

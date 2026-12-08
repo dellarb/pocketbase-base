@@ -17,6 +17,8 @@ export interface ServerConfig {
   authMethods: Array<'password' | 'otp'>
   /** Lowest first; the last entry is always "admin". */
   roles: RoleDef[]
+  /** Sign the browser out after this many idle minutes; 0 = never. */
+  idleMinutes: number
 }
 
 /** The signed-in person. */

@@ -4,9 +4,12 @@
 // On `serve` boot, after migrations:
 //   1. validate the environment (core_config.js) — refuse to start on any error
 //   2. sync users.role select values to the app_config.js ladder
-//   3. apply settings from env: app name/URL, sender, SMTP, rate limits
-//   4. apply auth config to `users`: password/OTP, MFA rule, mail templates
-//   5. bootstrap the first app admin, once (persistent marker in core_meta)
+//   3. apply settings from env: app name/URL, sender, SMTP, rate limits,
+//      superuser IP allowlist, trusted proxy headers
+//   4. apply auth config to `users`: password/OTP, MFA rule, token lifetime,
+//      mail templates; in production, MFA for superusers too
+//   5. bootstrap the first app admin, once (persistent marker in core_meta);
+//      never takes over an existing account unless BOOTSTRAP_RECOVERY=1
 //
 // Other CLI commands (superuser, migrate) load hooks too; they skip all of this
 // so a maintenance command never fails on, or mutates via, serve-time config.
@@ -31,11 +34,14 @@ onBootstrap((e) => {
   if (cfg.smtpRequired && !smtpReady) {
     cfg.errors.push("SMTP is not configured: set SMTP_HOST (or configure it in /_/), or SMTP_REQUIRED=0 for dev/tests")
   }
-  if (!$os.getenv("PB_ENCRYPTION_KEY")) {
+  if (!cfg.encrypted) {
     console.warn("pocketbase-base: PB_ENCRYPTION_KEY is not set; stored settings (e.g. the SMTP password) are not encrypted")
   }
   if (cfg.errors.length) {
     throw new Error("pocketbase-base: refusing to start:\n  - " + cfg.errors.join("\n  - "))
+  }
+  if (cfg.production && cfg.mfa === "off") {
+    console.warn("pocketbase-base: AUTH_MFA=off in production; consider all (or at least admin)")
   }
 
   // --- 2. role ladder ------------------------------------------------------
@@ -70,6 +76,13 @@ onBootstrap((e) => {
     settings.smtp.tls = cfg.smtp.tls
   }
   settings.rateLimits.enabled = cfg.rateLimits === "on"
+  // Superuser API (and /_/) only from these IPs; empty = anywhere (dev only:
+  // production requires a list). Real client IPs need the proxy headers below.
+  settings.superuserIPs = cfg.superuserIPs
+  // Only trust a header your proxy sets; the rightmost IP is the one the proxy
+  // appended, so a client cannot forge it.
+  settings.trustedProxy.headers = cfg.proxyHeaders
+  settings.trustedProxy.useLeftmostIP = false
   // PocketBase's defaults cover "*:auth", "*:create" and the API as a whole;
   // add tighter limits for the endpoints that send mail.
   const extra = [
@@ -90,6 +103,9 @@ onBootstrap((e) => {
   users.otp.duration = 600
   users.mfa.enabled = cfg.mfa !== "off"
   users.mfa.rule = cfg.mfa === "all" || cfg.mfa === "off" ? "" : roles.recordFilterAtLeast(cfg.mfa)
+  // Each auth-refresh issues a new token of this lifetime; the browser signs
+  // out after AUTH_IDLE_MINUTES of inactivity (frontend).
+  users.authToken.duration = cfg.sessionHours * 3600
 
   const base = cfg.publicUrl
   const page = (blurb, href, label, after) =>
@@ -109,11 +125,30 @@ onBootstrap((e) => {
     "<p>The link and code expire in 10 minutes and work once.</p>\n")
   app.save(users)
 
+  // Superusers: same token lifetime; in production, an emailed code as a
+  // second factor (SMTP is required there).
+  const supers = app.findCollectionByNameOrId("_superusers")
+  supers.unmarshalJSON(supers.marshalJSON())
+  supers.authToken.duration = cfg.sessionHours * 3600
+  if (cfg.production) {
+    supers.otp.enabled = true
+    supers.mfa.enabled = true
+    supers.mfa.rule = ""
+  }
+  app.save(supers)
+
   // --- 5. first admin, once -----------------------------------------------
   if (cfg.bootstrapEmail) {
     if (lib.getMeta(app, "bootstrap_admin")) {
       console.log("pocketbase-base: bootstrap admin already done; BOOTSTRAP_ADMIN_* is ignored and can be removed")
     } else {
+      // An existing database (e.g. an app adopting the base) has no marker.
+      // Promoting someone and overwriting their password must be deliberate.
+      if (lib.findByEmail(app, cfg.bootstrapEmail) && !cfg.bootstrapRecovery) {
+        throw new Error("pocketbase-base: refusing to start: BOOTSTRAP_ADMIN_EMAIL " + cfg.bootstrapEmail +
+          " already has an account. Remove BOOTSTRAP_ADMIN_*, or set BOOTSTRAP_RECOVERY=1 to make it an admin" +
+          " and reset its password (once; then remove all three)")
+      }
       app.runInTransaction((tx) => {
         const coll = tx.findCollectionByNameOrId("users")
         let user = lib.findByEmail(tx, cfg.bootstrapEmail)
@@ -138,5 +173,7 @@ onBootstrap((e) => {
 
   console.log("pocketbase-base: " + cfg.appName + " at " + cfg.publicUrl +
     " | auth=" + cfg.authMethods.join(",") + " mfa=" + cfg.mfa +
-    " smtp=" + (smtpReady ? "on" : "off") + " rateLimits=" + cfg.rateLimits)
+    " smtp=" + (smtpReady ? "on" : "off") + " rateLimits=" + cfg.rateLimits +
+    " env=" + cfg.appEnv + " session=" + cfg.sessionHours + "h idle=" + cfg.idleMinutes + "m" +
+    " superuserIPs=" + (cfg.superuserIPs.join(",") || "any"))
 })

@@ -14,8 +14,8 @@
 //   POST /api/app/admin/delete         { user_id }   tombstone: keeps the record
 //   POST /api/app/admin/purge          { user_id }   hard-delete a tombstone
 //
-// Suspend and delete rotate the account's tokenKey (core_auth.pb.js), so
-// sessions already open are cut off, not just new sign-ins.
+// Suspend, delete and set-role rotate the account's tokenKey (core_auth.pb.js),
+// so sessions already open are cut off, not just new sign-ins.
 
 routerAdd("POST", "/api/app/admin/invite", (e) => {
   const lib = require(`${__hooks}/core_lib.js`)
@@ -96,7 +96,7 @@ routerAdd("POST", "/api/app/admin/set-role", (e) => {
       }
       if (previous === "admin") lib.requireAnotherAdmin(tx, userId)
       user.set("role", role)
-      tx.save(user)
+      tx.save(user) // rotates tokenKey (core_auth.pb.js): the user signs in again under the new role
       lib.audit(tx, actor, { id: userId, email: user.getString("email") }, "role_changed", previous + " -> " + role)
     })
     return e.json(200, { ok: true, user_id: userId, role: role, unchanged: unchanged })

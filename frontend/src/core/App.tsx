@@ -9,6 +9,7 @@ import { PendingAccess } from './auth/PendingAccess'
 import { setAppName } from './lib/appName'
 import { labelFor, roleAtLeast, SessionContext, type Session } from './lib/session'
 import { useAuth } from './lib/useAuth'
+import { useIdleSignOut } from './lib/useIdleSignOut'
 import { Shell } from './shell/Shell'
 import { Notice } from './ui/Parts'
 
@@ -21,6 +22,7 @@ export default function App() {
   const { config, profile, loading, notice, signOut, reload } = useAuth()
   // Re-render when an emailed link lands in an already-open tab (hash-only change).
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash)
+  useIdleSignOut(config?.idleMinutes ?? 0, !!profile, signOut)
 
   useEffect(() => {
     if (config) setAppName(config.appName)

@@ -1,12 +1,14 @@
 // CORE E2E TESTS (pocketbase-base): auth, account administration, field locks,
-// token rotation, MFA, magic link, boot validation, bootstrap-once, rerun-safe
-// migrations. Run: node --test tests/
+// token rotation (suspend, delete, role change), realtime cut-off, MFA, magic
+// link, session lifetime, security headers, boot validation, production mode
+// (superuser MFA + IP allowlist, rate limits, all-user MFA), bootstrap-once and
+// bootstrap over existing accounts, rerun-safe migrations. Run: node --test tests/
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SKIP, coreOnlyDirs, inviteAndAccept as invite, signIn as login, startMailpit, startPocketBase, testEnv } from './harness.mjs'
+import { SKIP, coreOnlyDirs, inviteAndAccept as invite, realtime, signIn as login, sleep, startMailpit, startPocketBase, testEnv } from './harness.mjs'
 
 // Core files only, with the fixture ladder member < staff < admin: an app's
 // own hooks, migrations and roles cannot affect these tests.
@@ -49,6 +51,7 @@ test('config and unknown API paths', { skip: SKIP }, async () => {
   assert.equal(cfg.appName, 'E2E App')
   assert.deepEqual(cfg.authMethods, ['password', 'otp'])
   assert.deepEqual(cfg.roles.map((r) => r.value), ['member', 'staff', 'admin'])
+  assert.equal(cfg.idleMinutes, 30)
   const r = await api('GET', '/api/does/not/exist')
   assert.equal(r.status, 404)
   assert.equal(r.json.message, 'API route not found.')
@@ -132,6 +135,45 @@ test('admin routes: role checks and self-protection', { skip: SKIP }, async () =
   await ok(api('POST', '/api/app/admin/set-role', { user_id: staffId, role: 'staff' }, adminToken))
 })
 
+test('a role change cuts off sessions; a promotion to an MFA role demands MFA', { skip: SKIP }, async () => {
+  // memberToken was issued with a password only (members are below AUTH_MFA=admin).
+  await ok(api('POST', '/api/app/admin/set-role', { user_id: memberId, role: 'admin' }, adminToken))
+  assert.equal((await api('POST', '/api/collections/users/auth-refresh', undefined, memberToken)).status, 401, 'old token cannot refresh')
+  assert.equal((await api('GET', '/api/app/admin/accounts', undefined, memberToken)).status, 401, 'old token gets no admin access')
+  const pw = await api('POST', '/api/collections/users/auth-with-password', { identity: 'member@example.com', password: 'user-password-1' })
+  assert.equal(pw.status, 401, 'a password alone no longer signs in')
+  assert.ok(pw.json.mfaId, 'MFA challenge')
+  const promoted = await signIn('member@example.com', 'user-password-1')
+  await ok(api('GET', '/api/app/admin/accounts', undefined, promoted))
+  // Demotion cuts off too, and a role change from the dashboard is covered as well.
+  await ok(api('POST', '/api/app/admin/set-role', { user_id: memberId, role: 'member' }, adminToken))
+  assert.equal((await api('POST', '/api/collections/users/auth-refresh', undefined, promoted)).status, 401)
+  memberToken = (await ok(api('POST', '/api/collections/users/auth-with-password', { identity: 'member@example.com', password: 'user-password-1' }))).token
+  await ok(api('PATCH', `/api/collections/users/records/${memberId}`, { role: 'staff' }, pb.su))
+  assert.equal((await api('POST', '/api/collections/users/auth-refresh', undefined, memberToken)).status, 401)
+  await ok(api('PATCH', `/api/collections/users/records/${memberId}`, { role: 'member' }, pb.su))
+  memberToken = (await ok(api('POST', '/api/collections/users/auth-with-password', { identity: 'member@example.com', password: 'user-password-1' }))).token
+  const audit = await ok(api('GET', '/api/collections/audit_log/records?filter=' + encodeURIComponent(`target_id="${memberId}" && action="role_changed"`), undefined, adminToken))
+  assert.deepEqual(audit.items.map((a) => a.detail).sort(), ['admin -> member', 'member -> admin'])
+})
+
+test('session tokens last AUTH_SESSION_HOURS (default 8)', { skip: SKIP }, async () => {
+  const payload = JSON.parse(Buffer.from(memberToken.split('.')[1], 'base64url').toString())
+  const hours = (payload.exp * 1000 - Date.now()) / 3600e3
+  assert.ok(hours > 7.9 && hours <= 8, `token lifetime ${hours}h`)
+})
+
+test('security headers on app and API responses, not on the dashboard', { skip: SKIP }, async () => {
+  const r = await fetch(pb.base + '/api/app/config')
+  const csp = r.headers.get('content-security-policy')
+  assert.match(csp, /script-src 'self';/)
+  assert.match(csp, /frame-ancestors 'none'/)
+  assert.equal(r.headers.get('x-frame-options'), 'DENY')
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff')
+  const dash = await fetch(pb.base + '/_/')
+  assert.notEqual(dash.headers.get('content-security-policy'), csp, 'the dashboard keeps its own')
+})
+
 test('suspend cuts off existing tokens, not only new sign-ins; restore re-enables', { skip: SKIP }, async () => {
   const before = await api('GET', `/api/collections/users/records/${memberId}`, undefined, memberToken)
   assert.equal(before.status, 200)
@@ -144,6 +186,28 @@ test('suspend cuts off existing tokens, not only new sign-ins; restore re-enable
   assert.ok(login.status >= 400, 'suspended cannot sign in')
   const otp = await ok(api('POST', '/api/collections/users/request-otp', { email: 'member@example.com' }))
   assert.ok(otp.otpId) // indistinguishable, but…
+  await ok(api('POST', '/api/app/admin/restore', { user_id: memberId }, adminToken))
+  memberToken = (await ok(api('POST', '/api/collections/users/auth-with-password', { identity: 'member@example.com', password: 'user-password-1' }))).token
+})
+
+test('an open realtime subscription stops receiving once the account is suspended', { skip: SKIP }, async () => {
+  const rt = await realtime(pb, memberToken, [`users/${memberId}`])
+  try {
+    const seen = async (phone) => {
+      for (let i = 0; i < 20; i++) {
+        if (rt.events.some((e) => e.data?.record?.phone === phone)) return true
+        await sleep(100)
+      }
+      return false
+    }
+    await ok(api('PATCH', `/api/collections/users/records/${memberId}`, { phone: 'rt-1' }, adminToken))
+    assert.ok(await seen('rt-1'), 'live account receives its own record updates')
+    await ok(api('POST', '/api/app/admin/suspend', { user_id: memberId, reason: 'rt' }, adminToken))
+    await ok(api('PATCH', `/api/collections/users/records/${memberId}`, { phone: 'rt-2' }, adminToken))
+    assert.equal(await seen('rt-2'), false, 'suspended account receives nothing more')
+  } finally {
+    rt.close()
+  }
   await ok(api('POST', '/api/app/admin/restore', { user_id: memberId }, adminToken))
   memberToken = (await ok(api('POST', '/api/collections/users/auth-with-password', { identity: 'member@example.com', password: 'user-password-1' }))).token
 })
@@ -187,6 +251,14 @@ test('boot refuses bad configuration', { skip: SKIP }, async () => {
     [{ PB_PUBLIC_URL: 'not a url' }, /PB_PUBLIC_URL/],
     [{ SMTP_HOST: '', SMTP_REQUIRED: '1' }, /SMTP is not configured/],
     [{ BOOTSTRAP_ADMIN_PASSWORD: '' }, /must be set together/],
+    [{ APP_ENV: '' }, /APP_ENV must be production or development/],
+    [{ SMTP_HOST: '', SMTP_REQUIRED: '0' }, /SMTP_REQUIRED=0 cannot be used with AUTH_METHODS=otp/],
+    [{ AUTH_SESSION_HOURS: '0' }, /AUTH_SESSION_HOURS must be/],
+    [{ SUPERUSER_IPS: 'everyone' }, /SUPERUSER_IPS: not an IP/],
+    // Production refuses every development shortcut at once.
+    [{ APP_ENV: 'production', PB_PUBLIC_URL: 'http://app.example.com', PB_ENCRYPTION_KEY: '', AUTH_METHODS: 'password',
+      AUTH_MFA: 'off', SMTP_REQUIRED: '0', RATE_LIMITS: 'off', DEV_SUPERUSER_SYNC: '1' },
+    /https in production[\s\S]*PB_ENCRYPTION_KEY is required[\s\S]*SMTP_REQUIRED=0 is not allowed[\s\S]*RATE_LIMITS=off is not allowed[\s\S]*SUPERUSER_IPS is required[\s\S]*DEV_SUPERUSER_SYNC=1 is not allowed/],
   ]
   for (const [extra, pattern] of cases) {
     const r = await boot({ env: env(extra), expectFail: true })
@@ -249,4 +321,72 @@ test('core migration is rerun-safe over existing data', { skip: SKIP }, async ()
   assert.deepEqual(after.items.map((u) => [u.id, u.email, u.role, u.full_name]), before.items.map((u) => [u.id, u.email, u.role, u.full_name]))
   const auditAfter = await pb.ok(pb.api('GET', '/api/collections/audit_log/records', undefined, pb.su))
   assert.equal(auditAfter.totalItems, audit.totalItems)
+})
+
+test('bootstrap never takes over an existing account unless BOOTSTRAP_RECOVERY=1', { skip: SKIP }, async () => {
+  // An existing database with no bootstrap marker (e.g. an app adopting the base).
+  const plain = await boot({ env: env({ BOOTSTRAP_ADMIN_EMAIL: '', BOOTSTRAP_ADMIN_PASSWORD: '' }) })
+  temps.push(plain.dataDir)
+  await plain.ok(plain.api('POST', '/api/collections/users/records',
+    { email: 'existing@example.com', password: 'existing-pass-1', passwordConfirm: 'existing-pass-1', role: 'member' }, plain.su))
+  plain.stop()
+  const boots = (extra) => boot({ dataDir: plain.dataDir, env: env({ BOOTSTRAP_ADMIN_EMAIL: 'existing@example.com', BOOTSTRAP_ADMIN_PASSWORD: 'taken-over-pass', ...extra }), expectFail: !extra.BOOTSTRAP_RECOVERY })
+  const refused = await boots({})
+  assert.notEqual(refused.status, 0)
+  assert.match(refused.output, /already has an account[\s\S]*BOOTSTRAP_RECOVERY=1/)
+  const recovered = await boots({ BOOTSTRAP_RECOVERY: '1' })
+  try {
+    const old = await recovered.api('POST', '/api/collections/users/auth-with-password', { identity: 'existing@example.com', password: 'existing-pass-1' })
+    assert.equal(old.status, 400, 'old password replaced')
+    const now = await recovered.api('POST', '/api/collections/users/auth-with-password', { identity: 'existing@example.com', password: 'taken-over-pass' })
+    assert.ok(now.json.mfaId, 'promoted to admin (MFA challenge)')
+  } finally {
+    recovered.stop()
+  }
+})
+
+test('production: superuser MFA and IP allowlist, all-user MFA, rate limits enforced', { skip: SKIP }, async () => {
+  const prodEnv = (extra = {}) => env({
+    APP_ENV: 'production', PB_PUBLIC_URL: 'https://app.example.com', AUTH_MFA: 'all', RATE_LIMITS: 'on',
+    SUPERUSER_IPS: '127.0.0.1/32,::1', TRUSTED_PROXY_HEADERS: 'X-Forwarded-For', AUTH_SESSION_HOURS: '2', ...extra,
+  })
+  let prod = await boot({ env: prodEnv() })
+  temps.push(prod.dataDir)
+  try {
+    assert.equal(prod.su, null, 'a superuser password alone is not enough')
+    await sleep(3100) // PocketBase's default "*:auth" limit is 2 per 3 seconds
+    const su = await login(prod, mail, 'su@example.com', 'su-password-123', '_superusers')
+    const settings = await prod.ok(prod.api('GET', '/api/settings', undefined, su))
+    assert.deepEqual(settings.superuserIPs, ['127.0.0.1/32', '::1'])
+    assert.deepEqual(settings.trustedProxy.headers, ['X-Forwarded-For'])
+    assert.equal(settings.rateLimits.enabled, true)
+    const users = await prod.ok(prod.api('GET', '/api/collections/users', undefined, su))
+    assert.equal(users.authToken.duration, 7200)
+    assert.equal(users.mfa.enabled, true)
+    assert.equal(users.mfa.rule, '', 'AUTH_MFA=all: everyone')
+    await sleep(3100)
+
+    // AUTH_MFA=all: an ordinary account needs the second factor too.
+    const admin = await login(prod, mail, ADMIN.email, ADMIN.password)
+    await sleep(3100)
+    await invite(prod, mail, admin, 'plain@example.com', 'member')
+    const pw = await prod.api('POST', '/api/collections/users/auth-with-password', { identity: 'plain@example.com', password: 'user-password-1' })
+    assert.equal(pw.status, 401)
+    assert.ok(pw.json.mfaId, 'member is challenged under AUTH_MFA=all')
+
+    // Rate limits are enforced, not just configured: 3 per minute on mail endpoints.
+    const statuses = []
+    for (let i = 0; i < 4; i++) {
+      statuses.push((await prod.api('POST', '/api/collections/users/request-password-reset', { email: 'plain@example.com' })).status)
+    }
+    assert.deepEqual(statuses, [204, 204, 204, 429])
+
+    // Off the allowlist, even a valid superuser token is refused.
+    prod.stop()
+    prod = await boot({ dataDir: prod.dataDir, env: prodEnv({ SUPERUSER_IPS: '10.0.0.0/8' }) })
+    const blocked = await prod.api('GET', '/api/settings', undefined, su)
+    assert.ok(blocked.status === 401 || blocked.status === 403, `superuser from a non-allowed IP: ${blocked.status}`)
+  } finally {
+    prod.stop()
+  }
 })

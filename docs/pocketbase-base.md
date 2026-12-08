@@ -48,7 +48,7 @@ app changes behaviour only through the app-owned files below. A few files are
 | `pb_hooks/app_config.js` | **app** | app name fallback, **role ladder**, default role |
 | `pb_hooks/app_*.pb.js`, `pb_hooks/app_*.js` | **app** | the app's hooks and routes |
 | `pb_migrations/1700000000–1709999999_*` | core | idempotent, rerun-safe |
-| `pb_migrations/1710000000+_*` | **app** | the app's schema (starter example: `1710000000_app_example_notes.js`) |
+| `pb_migrations/1710000000+_*` | **app** | the app's schema (starter example: `1710000000_app_example_notes.js`). The base ships no other app migrations. |
 | `frontend/src/core/**`, `frontend/src/main.tsx` | core | shell, auth screens, accounts, settings, UI kit |
 | `frontend/src/app.config.ts` | **app** | tagline, logo, home page, nav, routes |
 | `frontend/src/app/**` | **app** | pages, components, `app.css` (brand tokens) |
@@ -57,8 +57,7 @@ app changes behaviour only through the app-owned files below. A few files are
 | `tests/app.*.test.mjs` | **app** | the app's tests, on its real hooks/migrations (starter: `app.example.test.mjs`) |
 | `docker/entrypoint.sh`, `scripts/dev.sh`, `dev-app.example/` | core | |
 | `Dockerfile`, `frontend/package.json`, `package-lock.json`, `frontend/index.html`, `data.env.example`, `scripts/dev.sh`, `README.md` | **shared** | edit if needed; expect conflicts |
-| `docs/pocketbase-base.md`, `docs/production.md` | core | apps document themselves in README/their own docs |
-| `CHANGELOG.md` | core | base releases |
+| `docs/pocketbase-base.md`, `docs/production.md`, `LICENSE` | core | apps document themselves in README/their own docs |
 
 Acceptance test for the base: a new app gets its own branding, roles,
 navigation and business features **without modifying any core file**. The
@@ -81,9 +80,29 @@ All native PocketBase. No custom auth code paths.
 (`suspended = false && deleted_at = ""`) only blocks *new* sign-ins: PocketBase
 does **not** apply it to auth-refresh, and an issued token stays valid until it
 expires. So `core_auth.pb.js` rotates the user's `tokenKey` on any save that
-suspends or tombstones them (including a superuser editing in `/_/`), and
-refuses auth-refresh for such accounts. PocketBase itself rotates on password
+suspends, tombstones **or changes the role of** them (including a superuser
+editing in `/_/`), and refuses auth-refresh for suspended/deleted accounts.
+The role case matters for MFA: PocketBase decides MFA at sign-in and never on
+auth-refresh, so without rotation a member's password-only token would carry a
+promotion into a role that requires MFA. PocketBase itself rotates on password
 change, so changing your password signs you out everywhere (the UI says so).
+Open realtime subscriptions follow the account's current state (PocketBase
+refreshes the client's auth record), so a suspended account stops receiving
+events at once (tested).
+
+**Session lifetime.** Tokens last `AUTH_SESSION_HOURS` (default 8); each
+auth-refresh issues a new one. The browser signs out after `AUTH_IDLE_MINUTES`
+(default 30, served in `/api/app/config`) without activity, shared across tabs
+(`useIdleSignOut.ts`). The token is in `localStorage` (SDK default), so the
+real defence against theft is the Content-Security-Policy that
+`core_routes.pb.js` sets on every response outside `/_/`; apps override it with
+`contentSecurityPolicy` in `app_config.js`. Browser sign-out only forgets the
+token locally; server-side revocation is the token-key rotation above.
+
+**Superusers.** `SUPERUSER_IPS` → PocketBase's native superuser IP allowlist;
+`TRUSTED_PROXY_HEADERS` → its trusted-proxy setting (rightmost IP), without
+which the allowlist and rate limits only see the proxy. With
+`APP_ENV=production` superusers also need an emailed code (native MFA).
 
 **Security fields are server-only.** `role`, `suspended`, `suspended_reason`,
 `deleted_at` cannot be set over REST by anyone (`@request.body.X:isset = false`
@@ -124,27 +143,39 @@ purges do not cascade, and `action` is free text so apps can log their own.
 ## 7. Configuration (env, validated at boot)
 
 See `data.env.example` for the full annotated list. Boot **refuses to start** on:
-bad `PB_PUBLIC_URL`; unknown `AUTH_METHODS`/`AUTH_MFA`; MFA without both
-factors; no SMTP (env or `/_/`) unless `SMTP_REQUIRED=0`; half-set
-`BOOTSTRAP_ADMIN_*` or a short bootstrap password; a `PB_ENCRYPTION_KEY` that is
-set but not 32 chars; an invalid ladder; users holding unlisted roles.
+missing/unknown `APP_ENV`; bad `PB_PUBLIC_URL`; unknown `AUTH_METHODS`/`AUTH_MFA`;
+MFA without both factors; no SMTP (env or `/_/`) unless `SMTP_REQUIRED=0`, which
+itself is refused with `otp`; out-of-range `AUTH_SESSION_HOURS`/`AUTH_IDLE_MINUTES`;
+malformed `SUPERUSER_IPS`/`TRUSTED_PROXY_HEADERS`; half-set `BOOTSTRAP_ADMIN_*`
+or a short bootstrap password; a bootstrap email that already has an account
+(without `BOOTSTRAP_RECOVERY=1`); a `PB_ENCRYPTION_KEY` that is set but not 32
+chars; an invalid ladder; users holding unlisted roles.
+
+**`APP_ENV=production`** additionally requires an https `PB_PUBLIC_URL`, a
+`PB_ENCRYPTION_KEY`, SMTP, rate limits on and `SUPERUSER_IPS`; refuses
+`DEV_SUPERUSER_SYNC=1` (also in the entrypoint); and enables superuser MFA.
+MFA for app users stays the operator's choice (`AUTH_MFA`; a warning when off).
 
 `RATE_LIMITS=on` (default) enables PocketBase's limiter with its defaults plus
 3/min on `requestOTP`, `requestPasswordReset`, `requestVerification`.
 
-**First admin**: `BOOTSTRAP_ADMIN_EMAIL`/`PASSWORD` create or promote an admin on
-first boot and write a `bootstrap_admin` marker in `core_meta` in the same
+**First admin**: `BOOTSTRAP_ADMIN_EMAIL`/`PASSWORD` create an admin on first
+boot and write a `bootstrap_admin` marker in `core_meta` in the same
 transaction. Later boots ignore the variables, even if every admin is later
-removed; see §11.
+removed; see §11. If the email already has an account (an existing database
+without the marker, e.g. an app adopting the base), boot refuses unless
+`BOOTSTRAP_RECOVERY=1`, which promotes that account and replaces its password.
 
 ## 8. Boot sequence (`core_boot.pb.js`, on `serve` only)
 
 1. Apply migrations (`serve` would do it after `onBootstrap`; boot needs the schema).
 2. Validate env; collect every error; throw → container exits non-zero.
 3. Check/sync the role ladder.
-4. Settings: app name/URL (= `PB_PUBLIC_URL`), sender, SMTP, rate limits.
-5. `users`: password/OTP on/off, OTP length 6 / 10 min, MFA rule, mail templates.
-6. Bootstrap admin, once.
+4. Settings: app name/URL (= `PB_PUBLIC_URL`), sender, SMTP, rate limits,
+   superuser IPs, trusted proxy headers.
+5. `users`: password/OTP on/off, OTP length 6 / 10 min, MFA rule, token
+   lifetime, mail templates. `_superusers`: token lifetime; OTP + MFA in production.
+6. Bootstrap admin, once (refuses an existing account without `BOOTSTRAP_RECOVERY=1`).
 
 Other CLI commands (`superuser upsert`, `migrate`) skip all of it.
 
@@ -161,18 +192,20 @@ Other CLI commands (`superuser upsert`, `migrate`) skip all of it.
    against core files only, with their own fixture ladder (`tests/fixtures/`).
 5. Schema: new migrations from `1710000000` up; build rules with
    `roles.ruleAtLeast()`.
-6. `echo my-app > .registryz-name` (image name for `rz`), `docker build`, run
-   `../dev-app` from `dev-app.example/`.
+6. `docker build -t my-app:latest .`, then run `../dev-app` from
+   `dev-app.example/` with `image: my-app:latest`.
 7. Tests: `node --test tests/*.test.mjs` runs core, image and app tests; write
    yours as `tests/app.*.test.mjs` with the helpers in `tests/harness.mjs`
    (`startPocketBase`, `startMailpit`, `signIn`, `inviteAndAccept`, `testEnv`).
 
 ## 10. Upstream merging and releases
 
-- The base tags stable releases (`v0.1.0`, …) and records them in `CHANGELOG.md`.
-  Apps merge a **tag**, never base `main`: `git fetch base --tags && git merge v0.2.0`.
+- Pre-release: no tags and no `CHANGELOG.md`. Apps merge `base/main`:
+  `git fetch base && git merge base/main`.
 - Core migrations are idempotent and rerun-safe (tested), so they apply cleanly
-  over app data. A base release never renumbers or edits an applied migration;
+  over app data. Until the first release the base carries no upgrade
+  migrations for its own earlier states: existing apps are replayed onto it.
+  After release, a base change never renumbers or edits an applied migration;
   changes ship as a new core migration in the core range.
 - After a merge: `npm install` (if `package.json` changed), typecheck, run all
   tests, rebuild the image.
@@ -212,4 +245,11 @@ audit log**; note what you did.
 | Git upstream + core/app ownership | Apps receive base fixes by merge, without a package system |
 | Only the manual ships in the repo | `docs/pocketbase-base.md` describes the artifact every clone needs; the progress tracker and agent rules are project scratch and live outside git |
 | Mail catcher in the test harness only | Magic links, MFA and invites stay testable offline; the dev instance emails through a real relay, so a template can never ship `SMTP_HOST=mailpit` to production |
+| Rotate tokens on role change | MFA is decided at sign-in only; a promotion must not ride an old password-only token |
+| `APP_ENV=production` flag, fail closed | One switch turns every dev shortcut into a boot error; no separate hardening step to forget |
+| Native superuser IP allowlist + MFA, not a proxy rule alone | The superuser API is on the same origin as the app; hiding `/_/` does not protect it |
+| Idle sign-out + CSP, not a session framework | Token stays in the SDK's store; shorten its life, clear it when idle, and stop script that could read it |
+| Bootstrap refuses existing accounts | Adopting the base on a live database must not silently promote someone and reset their password |
+| No pre-release upgrade migrations | Existing apps are replayed onto the base, so legacy data fixes do not belong in it |
+| MIT licence; no tags or changelog while in development | Public repo; apps merge `base/main` |
 | Host wiring literal in `docker-compose.yml` | Compose cannot interpolate `${...}` from an `env_file`; values there (ports, image tag) were silently ignored, so plain `docker compose up` used the defaults |

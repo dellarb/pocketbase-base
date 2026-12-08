@@ -14,10 +14,10 @@ audit trail**, in one container (PocketBase 0.42.2 + React/Vite/TypeScript).
 ```bash
 # layout: <project>/repo (this git repo) and <project>/dev-app (local instance)
 cd repo
-docker build -t pocketbase-base:latest .          # or: rz --here
+docker build -t pocketbase-base:latest .
 cp -r dev-app.example ../dev-app && mkdir -p ../dev-app/data
 cp data.env.example ../dev-app/data/app.env      # then edit, at least:
-#   PB_PUBLIC_URL=http://localhost:8095   PB_ENCRYPTION_KEY=$(openssl rand -hex 16)
+#   APP_ENV=development   PB_PUBLIC_URL=http://localhost:8095   PB_ENCRYPTION_KEY=$(openssl rand -hex 16)
 #   SMTP_HOST=smtp.<your-relay> SMTP_PORT=587 SMTP_USERNAME=... SMTP_PASSWORD=...
 #   SMTP_SENDER_ADDRESS=noreply@<your-domain>      (email is real: no mail catcher)
 #   BOOTSTRAP_ADMIN_EMAIL=you@example.com BOOTSTRAP_ADMIN_PASSWORD=<10+ chars>
@@ -45,8 +45,8 @@ point `SMTP_*` at a working relay and use an address you can read for
 |---|---|
 | All tests (core e2e, image smoke, app tests) | `node --test tests/*.test.mjs` (needs Docker; build the image first for the image test) |
 | Type-check / build frontend | `cd frontend && npm run typecheck && npm run build` |
-| Build image | `docker build -t pocketbase-base:latest .` or `rz --here` (name from `.registryz-name`) |
-| Publish | `rz --here --push` |
+| Build image | `docker build -t pocketbase-base:latest .` |
+| Publish | `docker tag pocketbase-base:latest <registry>/<name> && docker push <registry>/<name>` |
 | Dev stack | `scripts/dev.sh` · `scripts/dev.sh pb` · `scripts/dev.sh stop` · `scripts/dev.sh logs` |
 
 ## Starting a new app
@@ -55,7 +55,7 @@ See [docs/pocketbase-base.md §9](docs/pocketbase-base.md#9-creating-a-new-app).
 clone, keep this repo as the `base` remote, edit only app-owned files
 (`pb_hooks/app_config.js`, `pb_hooks/app_*`, migrations from `1710000000`,
 `frontend/src/app.config.ts`, `frontend/src/app/`, `frontend/public/brand/`,
-`tests/app.*`), and merge base release tags later.
+`tests/app.*`), and merge `base/main` later.
 
 ## API (core)
 
@@ -65,3 +65,7 @@ clone, keep this repo as the `base` remote, edit only app-owned files
 | `GET /api/app/admin/accounts[?deleted=1]` | admin |
 | `POST /api/app/admin/{invite,resend-invite,set-role,suspend,restore,delete,purge}` | admin |
 | `/api/collections/*` | PocketBase REST, governed by API rules |
+
+## Licence
+
+MIT: see [LICENSE](LICENSE). Provided as-is.
