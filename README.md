@@ -4,10 +4,11 @@
 
 A lean starter for PocketBase apps: **invite-only users, password + magic-link
 sign-in, optional email-code MFA, a role ladder, an admin accounts page and an
-audit trail**, in one container (PocketBase 0.42.2 + React/Vite/TypeScript).
+audit trail**, in one container (PocketBase + React/Vite/TypeScript; version in `pocketbase.version`). It also runs on a bare stock PocketBase binary.
 
 - How it works and the rules that keep apps mergeable: [docs/pocketbase-base.md](docs/pocketbase-base.md)
 - Deploy, proxy, backup and restore: [docs/production.md](docs/production.md)
+- Run on a stock PocketBase, no Docker: [docs/pocketbase-base.md §14](docs/pocketbase-base.md#14-run-it-anywhere-on-a-stock-pocketbase)
 
 ## Quick start (dev)
 
@@ -49,6 +50,8 @@ can open.
 |---|---|
 | All tests (core e2e, image smoke, app tests) | `node --test tests/*.test.mjs` (needs Docker; build the image first for the image test) |
 | Type-check / build frontend | `cd frontend && npm run typecheck && npm run build` |
+| Portable release (hooks, migrations, built frontend) | `scripts/package.sh` |
+| Stock-binary test, no Docker | `PB_BIN=$(scripts/fetch-pocketbase.sh) node --test tests/portable.e2e.test.mjs` |
 | Build image | `docker build -t pocketbase-base:latest .` |
 | Publish | `docker tag pocketbase-base:latest <registry>/<name> && docker push <registry>/<name>` |
 | Dev stack | `scripts/dev.sh` · `scripts/dev.sh pb` · `scripts/dev.sh stop` · `scripts/dev.sh logs` |

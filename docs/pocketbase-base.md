@@ -19,7 +19,7 @@ probably belongs in the app, not here.
 ## 2. Architecture
 
 ```
-browser ── HTTPS ──> (reverse proxy) ──> one container: PocketBase 0.42.2
+browser ── HTTPS ──> (reverse proxy) ──> one container: PocketBase (pocketbase.version)
                                           ├─ /pb_public      built React app (SPA fallback)
                                           ├─ /pb_hooks       JS hooks: core_* + app_*
                                           ├─ /pb_migrations  core (1700…) + app (1710…+)
@@ -27,8 +27,10 @@ browser ── HTTPS ──> (reverse proxy) ──> one container: PocketBase 0
 ```
 
 - **One image, one mount.** The image holds the unmodified upstream PocketBase
-  binary (pinned by version *and* digest in the `Dockerfile`), the built
-  frontend, hooks and migrations. The host supplies only `./data`.
+  binary (pinned by version *and* digest in `pocketbase.version`, repeated as
+  ARG defaults in the `Dockerfile`; a test keeps them equal), the built
+  frontend, hooks and migrations. The host supplies only `./data`. The same
+  hooks, migrations and frontend also run on a bare stock binary: §14.
 - **Server is the boundary.** API rules and hook guards enforce everything; the
   frontend only hides UI.
 - **Frontend**: React 19 + Vite + TypeScript + the PocketBase JS SDK, served by
@@ -53,9 +55,9 @@ app changes behaviour only through the app-owned files below. A few files are
 | `frontend/src/app.config.ts` | **app** | tagline, logo, home page, nav, routes |
 | `frontend/src/app/**` | **app** | pages, components, `app.css` (brand tokens) |
 | `frontend/public/brand/**` | **app** | logo, favicon |
-| `tests/harness.mjs`, `tests/core.e2e.test.mjs`, `tests/image.e2e.test.mjs`, `tests/fixtures/` | core | core tests mount core files only + a fixture ladder |
+| `tests/harness.mjs`, `tests/core.e2e.test.mjs`, `tests/image.e2e.test.mjs`, `tests/portable.e2e.test.mjs`, `tests/fixtures/` | core | core tests mount core files only + a fixture ladder |
 | `tests/app.*.test.mjs` | **app** | the app's tests, on its real hooks/migrations (starter: `app.example.test.mjs`) |
-| `docker/entrypoint.sh`, `scripts/dev.sh`, `dev-app.example/` | core | |
+| `docker/entrypoint.sh`, `scripts/dev.sh`, `scripts/package.sh`, `scripts/fetch-pocketbase.sh`, `pocketbase.version`, `dev-app.example/` | core | |
 | `Dockerfile`, `frontend/package.json`, `package-lock.json`, `frontend/index.html`, `data.env.example`, `scripts/dev.sh`, `README.md` | **shared** | edit if needed; expect conflicts |
 | `docs/pocketbase-base.md`, `docs/production.md`, `LICENSE` | core | apps document themselves in README/their own docs |
 
@@ -233,7 +235,9 @@ open `users`, set `role = admin`, `suspended = false` on a person's record, and
 have them reset their password. Superuser edits bypass API rules **and the
 audit log**; note what you did.
 
-## 12. PocketBase JSVM gotchas (0.42)
+## 12. PocketBase JSVM gotchas
+
+Written on 0.42, re-verified on 0.43.1 by the full suite (the version in `pocketbase.version` is the one tested; re-verify after every bump).
 
 - Every `routerAdd`/`on*` callback runs as its own program: `require` helpers
   **inside** the callback; top-level functions of a `*.pb.js` are not visible.
@@ -269,3 +273,67 @@ audit log**; note what you did.
 | No pre-release upgrade migrations | Existing apps are replayed onto the base, so legacy data fixes do not belong in it |
 | MIT licence; no tags or changelog while in development | Public repo; apps merge `base/main` |
 | Host wiring literal in `docker-compose.yml` | Compose cannot interpolate `${...}` from an `env_file`; values there (ports, image tag) were silently ignored, so plain `docker compose up` used the defaults |
+| One version pin: `pocketbase.version` | The Dockerfile cannot read a file in `FROM`, so it repeats the values and a test keeps them equal. Tests, CI and the fetch script read the file |
+| Portable path passes directories by flag, never defaults | A binary's default data/public directories differ between builds (the pinned image's defaults are `/pb_data` and `./pb_public`); explicit flags behave the same everywhere |
+| No platform manifest in the repo | The app is a plain PocketBase app; whoever hosts it writes their own descriptor from the release tree |
+
+## 14. Run it anywhere on a stock PocketBase
+
+The app is plain PocketBase: `pb_hooks/`, `pb_migrations/`, a built `pb_public/`
+and an empty data directory. Nothing in it needs the Docker image.
+
+**Upstream.** PocketBase is developed at https://ganigeorgiev.com/pocketbase/pocketbase
+(the GitHub repository is archived and stops at v0.40.6). Tags there are the
+source of truth for versions. The pinned version and the image it is unpacked
+from are in `pocketbase.version`; bump there (and the Dockerfile ARGs), rerun
+all tests.
+
+**1. Build the release.** `scripts/package.sh [dir]` builds the frontend (set
+`VITE_TIMEZONE` for displayed dates) and writes `release/{pb_hooks,pb_migrations,pb_public}`
+plus a deterministic `release.tar.gz` and `.sha256`. There is no `pb_data` in it.
+
+**2. Get a binary.** Any stock PocketBase of the pinned version.
+`scripts/fetch-pocketbase.sh` unpacks the pinned one into `.cache/` (Docker is
+needed once, only for that); running it needs no Docker.
+
+**3. Run it.** Always pass the directories; do not rely on defaults:
+
+```
+APP_ENV=development PB_PUBLIC_URL=http://127.0.0.1:8090 SMTP_REQUIRED=0 AUTH_METHODS=password \
+BOOTSTRAP_ADMIN_EMAIL=you@example.com BOOTSTRAP_ADMIN_PASSWORD=<10+ chars> \
+PB_ENCRYPTION_KEY=<32 chars> \
+./pocketbase serve --http=127.0.0.1:8090 --dir=./pb_data --hooksDir=./pb_hooks \
+  --migrationsDir=./pb_migrations --publicDir=./pb_public --encryptionEnv=PB_ENCRYPTION_KEY
+```
+
+The data directory may be empty or absent; migrations create the schema and the
+first boot creates the bootstrap admin (once). That example needs no mail server:
+`SMTP_REQUIRED=0` is for development and smoke tests only (refused in production
+and with `AUTH_METHODS=otp`).
+
+**Operator steps that the image does for you:**
+
+| In the image | On a bare binary |
+|---|---|
+| `DEV_SUPERUSER_SYNC` seeds the dashboard superuser | Run once before serve: `./pocketbase superuser upsert EMAIL PASS --dir=./pb_data --encryptionEnv=PB_ENCRYPTION_KEY` (same flags as serve). Not needed for the app itself, only for `/_/` |
+| `PUID`/`PGID`, ownership of the data dir | Run the process as the user that owns the data directory |
+| Absolute `/pb_hooks`, `/pb_public`, `/pb_migrations` | Whatever paths you pass in the flags above |
+| `TZ` | Optional; the server does not read it. Displayed dates use `VITE_TIMEZONE`, fixed at build time |
+| `PB_PORT`, healthcheck | `--http=...`; probe `/api/health` |
+
+**First boot in production.** Production refuses to boot without working mail,
+so a brand-new data directory needs `SMTP_*` in the environment once (they win
+over the stored settings); afterwards configure mail in `/_/` and remove them.
+Also required: https `PB_PUBLIC_URL`, `PB_ENCRYPTION_KEY`, `SUPERUSER_IPS`,
+explicit `SUPERUSER_MFA` (§7).
+
+**Hosts that need a descriptor file** generate it from the release tree
+themselves. The base commits none and names no host.
+
+**Tests.** `node --test tests/*.test.mjs` runs core, image and app tests (Docker:
+Mailpit and the image). `PB_BIN=$(scripts/fetch-pocketbase.sh) node --test tests/portable.e2e.test.mjs`
+packages the release, then boots the bare binary on an empty directory with no
+Docker and no mail server, signs in and exercises the core routes. Setting
+`PB_BIN` for the other test files also runs them against that binary instead of
+the image.
+

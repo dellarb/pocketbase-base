@@ -7,7 +7,8 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { freePort } from './harness.mjs'
+import { readFileSync } from 'node:fs'
+import { PIN, REPO, freePort } from './harness.mjs'
 
 const IMAGE = process.env.APP_IMAGE || 'pocketbase-base:latest'
 const SKIP = spawnSync('docker', ['image', 'inspect', IMAGE], { stdio: 'ignore' }).status === 0 ? false : `image ${IMAGE} not built`
@@ -73,4 +74,11 @@ test('image exits non-zero on bad configuration', { skip: SKIP }, async () => {
   assert.match(String(r.stdout) + String(r.stderr) + String(r.error ?? ''), /refusing to start/)
   assert.notEqual(sync.status, 0)
   assert.match(String(sync.stderr), /DEV_SUPERUSER_SYNC=1 is not allowed with APP_ENV=production/)
+})
+
+test('Dockerfile pins the same PocketBase as pocketbase.version', () => {
+  const df = readFileSync(join(REPO, 'Dockerfile'), 'utf8')
+  assert.equal(df.match(/^ARG PB_VERSION=(\S+)/m)?.[1], PIN.PB_VERSION)
+  assert.equal(df.match(/^ARG PB_IMAGE_DIGEST=(\S+)/m)?.[1], PIN.PB_IMAGE_DIGEST)
+  assert.match(df, new RegExp(`^FROM ${PIN.PB_IMAGE.replace(/[./]/g, '\\$&')}:`, 'm'))
 })

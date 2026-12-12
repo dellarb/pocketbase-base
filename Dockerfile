@@ -10,9 +10,12 @@
 #   publish:  docker tag <name> <registry>/<name> && docker push <registry>/<name>
 #   run:            docker compose up -d  with ./data mounted at /pb_data
 
-# The PocketBase binary is copied unmodified from the pinned upstream image
-# (version AND digest). Bump both together, deliberately, and rerun the tests.
-FROM ghcr.io/muchobien/pocketbase:0.42.2@sha256:e72bad07b01cfb172ddef867a5ee98cf68491672f763a2c4622b761d01847635 AS pocketbase
+# The PocketBase binary is copied unmodified from the pinned image (version AND
+# digest). The values must equal pocketbase.version (the single pin; a test
+# checks). Bump both together, deliberately, and rerun the tests.
+ARG PB_VERSION=0.43.1
+ARG PB_IMAGE_DIGEST=sha256:b3e964867b4a3656095548157157cc0df4b2cf07b691a869b2b19fe0f3baadc7
+FROM ghcr.io/muchobien/pocketbase:${PB_VERSION}@${PB_IMAGE_DIGEST} AS pocketbase
 
 # --- frontend -----------------------------------------------------------------
 FROM node:24-alpine AS frontend

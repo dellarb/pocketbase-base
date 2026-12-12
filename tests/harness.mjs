@@ -1,22 +1,30 @@
 // CORE TEST HARNESS (pocketbase-base). Apps can reuse it for their own e2e tests.
 //
-// Starts throwaway containers: Mailpit, and PocketBase from the pinned upstream
-// image with this checkout's pb_hooks and pb_migrations mounted, on a temp data
-// dir. Needs Docker; tests skip when the images are missing.
+// Starts throwaway processes: Mailpit (container), and PocketBase on a temp data
+// dir with this checkout's pb_hooks and pb_migrations. PocketBase runs from the
+// pinned image by default; with PB_BIN=/path/to/pocketbase it runs that stock
+// binary directly, no Docker (Mailpit still needs it). Tests skip when the
+// images are missing.
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import net from 'node:net'
 
 export const REPO = resolve(import.meta.dirname, '..')
-export const PB_IMAGE = process.env.PB_TEST_IMAGE || 'ghcr.io/muchobien/pocketbase:0.42.2'
+/** pocketbase.version (repo root) is the single version pin. */
+export const PIN = Object.fromEntries(readFileSync(join(REPO, 'pocketbase.version'), 'utf8').split('\n')
+  .filter((l) => /^[A-Z_]+=/.test(l)).map((l) => l.split('=')))
+export const PB_IMAGE = process.env.PB_TEST_IMAGE || `${PIN.PB_IMAGE}:${PIN.PB_VERSION}`
+/** A stock binary to run directly instead of the image (no Docker for PocketBase). */
+export const PB_BIN = process.env.PB_BIN || ''
 export const MAILPIT_IMAGE = process.env.MAILPIT_IMAGE || 'axllent/mailpit:latest'
 const KEY = 'e2e-encryption-key-0123456789abc' // 32 chars
 
 const have = (img) => spawnSync('docker', ['image', 'inspect', img], { stdio: 'ignore' }).status === 0
-export const SKIP = have(PB_IMAGE) && have(MAILPIT_IMAGE) ? false : `docker images ${PB_IMAGE} / ${MAILPIT_IMAGE} not available`
+export const SKIP = (PB_BIN || have(PB_IMAGE)) && have(MAILPIT_IMAGE) ? false : `docker images ${PB_BIN ? '' : PB_IMAGE + ' / '}${MAILPIT_IMAGE} not available`
+export const SKIP_PORTABLE = PB_BIN ? false : 'PB_BIN not set (path to a stock pocketbase binary)'
 
 export function freePort() {
   return new Promise((ok) => {
@@ -63,32 +71,54 @@ export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsD
   const base = `http://127.0.0.1:${port}`
   const dir = dataDir || mkdtempSync(join(tmpdir(), 'pbb-e2e-'))
   chmodSync(dir, 0o777)
-  const envArgs = Object.entries({ PB_ENCRYPTION_KEY: KEY, PB_PUBLIC_URL: base, ...env })
-    .flatMap(([k, v]) => ['-e', `${k}=${v}`])
-  const mounts = ['-v', `${dir}:/pb_data`,
-    '-v', `${hooksDir || join(REPO, 'pb_hooks')}:/pb_hooks:ro`,
-    '-v', `${migrationsDir || join(REPO, 'pb_migrations')}:/pb_migrations:ro`]
-  const common = ['--network', 'host', '--user', `${process.getuid()}:${process.getgid()}`, ...envArgs, ...mounts,
-    '--entrypoint', '/usr/local/bin/pocketbase', PB_IMAGE]
-  const flags = ['--dir=/pb_data', '--migrationsDir=/pb_migrations', '--hooksDir=/pb_hooks', '--encryptionEnv=PB_ENCRYPTION_KEY']
+  const hooks = hooksDir || join(REPO, 'pb_hooks')
+  const migs = migrationsDir || join(REPO, 'pb_migrations')
+  const vars = { PB_ENCRYPTION_KEY: KEY, PB_PUBLIC_URL: base, ...env }
+  const serve = ['serve', `--http=127.0.0.1:${port}`]
+  let run, start, stopProc, logs
+
+  if (PB_BIN) {
+    // Stock binary, no Docker. Clean environment: nothing leaks in from the host.
+    const flags = [`--dir=${dir}`, `--migrationsDir=${migs}`, `--hooksDir=${hooks}`, `--encryptionEnv=PB_ENCRYPTION_KEY`]
+    const penv = { PATH: process.env.PATH, HOME: dir, ...vars }
+    run = (args, opts = {}) => spawnSync(PB_BIN, [...args, ...flags], { env: penv, cwd: dir, encoding: 'utf8', ...opts })
+    let child
+    let out = ''
+    start = () => {
+      child = spawn(PB_BIN, [...serve, ...flags], { env: penv, cwd: dir })
+      child.stdout.on('data', (d) => { out += d })
+      child.stderr.on('data', (d) => { out += d })
+    }
+    stopProc = () => { child?.kill('SIGTERM') }
+    logs = () => out
+  } else {
+    const envArgs = Object.entries(vars).flatMap(([k, v]) => ['-e', `${k}=${v}`])
+    const mounts = ['-v', `${dir}:/pb_data`, '-v', `${hooks}:/pb_hooks:ro`, '-v', `${migs}:/pb_migrations:ro`]
+    const common = ['--network', 'host', '--user', `${process.getuid()}:${process.getgid()}`, ...envArgs, ...mounts,
+      '--entrypoint', '/usr/local/bin/pocketbase', PB_IMAGE]
+    const flags = ['--dir=/pb_data', '--migrationsDir=/pb_migrations', '--hooksDir=/pb_hooks', '--encryptionEnv=PB_ENCRYPTION_KEY']
+    run = (args, opts = {}) => spawnSync('docker', ['run', '--rm', ...common, ...args, ...flags], { encoding: 'utf8', ...opts })
+    let id
+    start = () => { id = execFileSync('docker', ['run', '-d', ...common, ...serve, ...flags], { encoding: 'utf8' }).trim() }
+    stopProc = () => { if (id) spawnSync('docker', ['rm', '-f', id], { stdio: 'ignore' }) }
+    logs = () => spawnSync('docker', ['logs', id], { encoding: 'utf8' }).stderr
+  }
 
   if (expectFail) {
-    const r = spawnSync('docker', ['run', '--rm', ...common, 'serve', `--http=127.0.0.1:${port}`, ...flags],
-      { encoding: 'utf8', timeout: 30000 })
+    const r = run(serve, { timeout: 30000 })
     return { status: r.status, output: (r.stdout || '') + (r.stderr || ''), dataDir: dir }
   }
 
-  execFileSync('docker', ['run', '--rm', ...common, 'superuser', 'upsert', 'su@example.com', 'su-password-123', ...flags], { stdio: 'ignore' })
-  const id = execFileSync('docker', ['run', '-d', ...common, 'serve', `--http=127.0.0.1:${port}`, ...flags], { encoding: 'utf8' }).trim()
+  run(['superuser', 'upsert', 'su@example.com', 'su-password-123'], { stdio: 'ignore' })
+  start()
   let up = false
   for (let i = 0; i < 80 && !up; i++) {
     try { up = (await fetch(base + '/api/health')).ok } catch { /* not up */ }
     if (!up) await sleep(250)
   }
-  const logs = () => spawnSync('docker', ['logs', id], { encoding: 'utf8' }).stderr
   if (!up) {
     const out = logs()
-    spawnSync('docker', ['rm', '-f', id], { stdio: 'ignore' })
+    stopProc()
     throw new Error('PocketBase did not start:\n' + out)
   }
 
@@ -112,7 +142,7 @@ export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsD
 
   return {
     base, dataDir: dir, api, ok, su, logs,
-    stop: () => spawnSync('docker', ['rm', '-f', id], { stdio: 'ignore' }),
+    stop: stopProc,
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   }
 }

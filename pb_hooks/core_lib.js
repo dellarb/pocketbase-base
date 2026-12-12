@@ -3,7 +3,7 @@
 // Shared helpers for core hooks. Apps may require and use them:
 //   const lib = require(__hooks + "/core_lib.js")
 //
-// JSVM notes (PocketBase 0.42):
+// JSVM notes (PocketBase):
 //   * every routerAdd/on* callback is evaluated as its own program, so helpers
 //     must be `require`d from inside the callback, never captured from the top
 //     level of a *.pb.js file;

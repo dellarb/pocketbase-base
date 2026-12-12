@@ -25,8 +25,28 @@ jobs:
         working-directory: frontend
         run: npm ci --no-audit --no-fund && npm run typecheck
       - name: Pull test images
-        run: docker pull -q ghcr.io/muchobien/pocketbase:0.42.2 && docker pull -q axllent/mailpit:latest
+        run: |
+          . ./pocketbase.version
+          docker pull -q "$PB_IMAGE:$PB_VERSION" && docker pull -q axllent/mailpit:latest
       - name: Build image
         run: docker build -t pocketbase-base:latest .
       - name: Tests
         run: node --test tests/*.test.mjs
+
+  # A stock binary, no Docker to run it: only hooks, migrations and a built
+  # pb_public beside an empty data dir (Docker is used once, to unpack the pinned
+  # binary; see scripts/fetch-pocketbase.sh).
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Fetch the pinned binary
+        run: echo "PB_BIN=$(scripts/fetch-pocketbase.sh)" >> "$GITHUB_ENV"
+      - name: Package and run on the stock binary
+        run: node --test tests/portable.e2e.test.mjs
