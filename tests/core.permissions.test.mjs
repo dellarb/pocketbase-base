@@ -104,6 +104,10 @@ test('granular permissions: live native rule, route, admin API and audit', { ski
     assert.equal((await pb.api('PATCH', users+'/'+member.id, { role:'admin' }, member.token)).status, 404)
     await pb.ok(change(other, 'orders.manage', true))
     await pb.ok(change(member, 'menus.print', true))
+    // Two keys AND-ed in one rule need both: member holds menus.print only.
+    const bothMember = await addItem(pb, 'feature_both', member.id)
+    assert.equal((await pb.api('GET','/api/collections/feature_both/records/'+bothMember,undefined,member.token)).status,404)
+    assert.equal((await pb.api('GET','/api/collections/feature_both/records/'+both,undefined,staff.token)).status,404)
     // Other user has orders; member has a different key. No cross-row leakage.
     await order(member, a, false)
     await order(other, c, true)
@@ -111,6 +115,7 @@ test('granular permissions: live native rule, route, admin API and audit', { ski
     await pb.ok(change(member, 'orders.manage', true))
     await order(member, a, true)
     await order(member, c, false)
+    assert.equal((await pb.api('GET','/api/collections/feature_both/records/'+bothMember,undefined,member.token)).status,200)
     const list = await pb.ok(pb.api('GET',items,undefined,member.token))
     assert.deepEqual(list.items.map(x=>x.id),[a])
     await pb.ok(pb.api('PATCH',items+'/'+a,{value:'after'},member.token))
