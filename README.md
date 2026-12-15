@@ -1,3 +1,6 @@
+> [!WARNING]
+> **In development** — this base is not yet release-ready, and its APIs, schema and file layout may change without notice.
+
 # pocketbase-base
 
 <!-- SHARED FILE: apps replace the intro with their own, and keep the base sections. -->
