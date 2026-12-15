@@ -20,7 +20,7 @@ FROM ghcr.io/muchobien/pocketbase:${PB_VERSION}@${PB_IMAGE_DIGEST} AS pocketbase
 # --- frontend -----------------------------------------------------------------
 # Every base is pinned by digest (Dependabot proposes bumps): the builder stage
 # does not ship, but a floating tag makes builds unreproducible.
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS frontend
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS frontend
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund --loglevel=error
