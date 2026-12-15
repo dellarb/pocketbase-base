@@ -22,6 +22,7 @@ export const adminApi = {
   invite: (email: string, full_name: string, role: Role) => call('invite', { email, full_name, role }),
   resendInvite: (user_id: string) => call('resend-invite', { user_id }),
   setRole: (user_id: string, role: Role) => call('set-role', { user_id, role }),
+  setPermission: (user_id: string, key: string, granted: boolean) => call('set-permission', { user_id, key, granted }),
   suspend: (user_id: string, reason: string) => call('suspend', { user_id, reason }),
   restore: (user_id: string) => call('restore', { user_id }),
   remove: (user_id: string) => call('delete', { user_id }),

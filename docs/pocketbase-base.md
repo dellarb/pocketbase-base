@@ -530,3 +530,58 @@ the image.
 - **Core drift:** in a downstream checkout, run `node scripts/check-core.mjs` after fetching the trusted PBB release tag (or `node scripts/check-core.mjs <trusted-commit>` before tagging). The checker compares the adopted version and core paths against that commit, including staged/unstaged changes and extra tracked or nonignored files. Exit 1 means drift; exit 2 means the reference could not be verified. It does not fetch or change files. Run it before downstream release; do not run it against a moving upstream while developing PBB itself. App-owned and shared files are excluded. Ensure the base tag is unambiguous; pass a trusted explicit ref if app tags collide.
 - **Structured logging:** in server hooks, use `` require(`${__hooks}/core_log.js`).log(e.app, "info", "orders", "order.completed", { count: 1 }) ``. Levels are debug/info/warn/error. Use constant identifiers and selected scalar fields only; never log tokens, secrets, raw requests/errors or personal data. Native PocketBase handles storage, retention and log filtering; logs do not replace the transactional audit trail.
 - **Settings > About:** shows the application version (from frontend/package.json), adopted PBB version, pinned PocketBase target, and frontend build ID. The target is a build-time pin, not a live binary version probe; hosting platforms should run the matching version. Keep the app package version in sync with app releases.
+
+### Optional granular feature permissions
+
+The account role ladder still governs account administration and existing `atLeast`/`ruleAtLeast` checks. Feature permissions are independent, additive, exact-role only, and default deny. An app admin is not a feature superuser. PocketBase `_superusers` retain their native ability to bypass collection rules; do not use superuser credentials as application users.
+
+Opt in from the app-owned `pb_hooks/app_config.js`:
+
+```js
+permissions: [
+  { key: "orders.manage", label: "Manage orders" },
+  { key: "menus.print", label: "Print menus" },
+],
+roles: [
+  { value: "user", label: "User" },
+  { value: "staff", label: "Staff", permissions: ["menus.print"] },
+  { value: "admin", label: "Admin" },
+],
+defaultRole: "user",
+```
+
+A key may also be declared as a string. Keys are lowercase identifiers with optional dot-separated segments (letters, digits, underscores; start each segment with a letter; maximum 80 characters). Invalid/duplicate declarations or unknown preset keys stop boot. No declarations means no feature editor or change to existing app account/profile responses. Granting a permission directly and via the exact role gives one effective grant; removing either leaves the other.
+
+The append-only core migration creates locked `core_feature_grants` storage. No ordinary user or app admin may write it through native REST; the existing account-admin authority guards the dedicated checkbox endpoint. Role presets synchronize at boot. Removing a permission from the catalogue purges its grants at boot (re-adding it does not resurrect old direct grants). Admin audit rows record each direct grant/revocation; preset changes are system actions. Direct grants do not invalidate sessions; revocation is checked on the next request. Existing role changes still rotate the token key. Back up before migration.
+
+**Native collection rule** (app migration after core migrations):
+
+```js
+migrate((app) => {
+  const p = require(__hooks + "/core_permissions.js")
+  const orders = app.findCollectionByNameOrId("orders")
+  orders.updateRule = p.ruleHasPermission("orders.manage") +
+    ' && owner = @request.auth.id && @request.body.owner:isset = false'
+  app.save(orders)
+})
+```
+
+This generates a native rule, not a runtime JS call. Add it with `&&` to existing ownership/tenant/status filters (group existing OR expressions). Configure the key before running the migration. Unknown keys generate an always-deny expression; after correcting a typo, use a new migration to regenerate the rule. Removing a known permission disables its old rule because matching persisted grants are removed. Keep migrations append-only.
+
+**Custom action** (app hook):
+
+```js
+routerAdd("POST", "/api/app/print-menu", (e) => {
+  const p = require(__hooks + "/core_permissions.js")
+  const user = p.requirePermission(e, "menus.print")
+  if (!user) return
+  // Apply existing target ownership/tenant constraints before performing the action.
+  return e.json(200, { ok: true })
+})
+```
+
+`hasPermission(e, key)` is a boolean check; `requirePermission(e, key)` returns the current live users record or writes 401/403 and returns null. Neither grants access based on rank. Custom route database access bypasses native rules: apply record/tenant checks yourself. UI visibility is not an authorization boundary.
+
+The account admin page shows direct checkboxes and separately lists exact-role grants. Suspended accounts display assignments but cannot exercise them. Each checkbox update is transactional with its audit row, and unknown keys are rejected.
+
+Run `PB_BIN=$(scripts/fetch-pocketbase.sh) node --test tests/core.permissions.test.mjs` (or use the pinned Docker image) to exercise real PocketBase enforcement. Verify browser UI and native-rule integration before release.

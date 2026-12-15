@@ -222,6 +222,7 @@ routerAdd("POST", "/api/app/admin/purge", (e) => {
 routerAdd("GET", "/api/app/admin/accounts", (e) => {
   const roles = require(`${__hooks}/core_roles.js`)
   if (!roles.requireRole(e, "admin")) return
+  const permissionProjection = require(`${__hooks}/core_permissions.js`).adminProjection(e.app)
   const deleted = e.request.url.query().get("deleted") === "1"
   const rows = e.app.findRecordsByFilter("users", deleted ? "deleted_at != ''" : "deleted_at = ''",
     deleted ? "-deleted_at" : "created", 10000, 0)
@@ -238,6 +239,7 @@ routerAdd("GET", "/api/app/admin/accounts", (e) => {
       deleted_at: u.getString("deleted_at"),
       created: u.getString("created"),
       updated: u.getString("updated"),
+      ...permissionProjection(u),
     })),
   })
 })

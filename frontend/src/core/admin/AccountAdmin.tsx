@@ -122,6 +122,11 @@ export function AccountAdmin() {
                             ))}
                           </select>
                         )}
+                        {!deleted && row.feature_permissions && (
+                          <FeaturePermissions row={row} busy={busy} onChange={(key, granted) =>
+                            run(row.id, () => adminApi.setPermission(row.id, key, granted), 'Feature permission updated.')}
+                          />
+                        )}
                       </td>
                       <td className="actions">
                         {!deleted && !row.verified && !row.suspended && (
@@ -205,6 +210,31 @@ export function AccountAdmin() {
         )}
       </section>
     </>
+  )
+}
+
+function FeaturePermissions({ row, busy, onChange }: {
+  row: Account; busy: boolean; onChange: (key: string, granted: boolean) => Promise<void>
+}) {
+  const assignments = row.feature_permissions
+  if (!assignments) return null
+  const effective = new Set([...assignments.direct, ...assignments.role])
+  return (
+    <details>
+      <summary>Feature permissions ({row.suspended ? 0 : effective.size})</summary>
+      {row.suspended && <p className="muted small">Suspended — no active feature access.</p>}
+      <p className="muted small">Role grants: {assignments.catalogue.filter(p => assignments.role.includes(p.key)).map(p => p.label).join(', ') || 'None'}</p>
+      <fieldset disabled={busy}>
+        <legend>Direct grants</legend>
+        {assignments.catalogue.map(p => (
+          <label key={p.key} style={{ display: 'block' }}>
+            <input type="checkbox" checked={assignments.direct.includes(p.key)}
+              onChange={e => { void onChange(p.key, e.target.checked) }} />{' '}
+            {p.label}{assignments.role.includes(p.key) && <span className="muted small"> (also from role)</span>}
+          </label>
+        ))}
+      </fieldset>
+    </details>
   )
 }
 

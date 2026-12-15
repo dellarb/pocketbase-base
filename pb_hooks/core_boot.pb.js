@@ -96,6 +96,7 @@ onBootstrap((e) => {
   if (synced.errors.length) {
     throw new Error("pocketbase-base: refusing to start:\n  - " + synced.errors.join("\n  - "))
   }
+  require(`${__hooks}/core_permissions.js`).sync(app)
   if (synced.changed.length) {
     console.log("pocketbase-base: re-applied role rules to the current ladder: " + synced.changed.join(", "))
   }

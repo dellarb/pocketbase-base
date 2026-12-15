@@ -39,6 +39,12 @@ export interface Profile {
   updated: string
 }
 
+export interface FeaturePermissionAssignments {
+  catalogue: Array<{ key: string; label: string }>
+  direct: string[]
+  role: string[]
+}
+
 /** A row of GET /api/app/admin/accounts. */
 export interface Account {
   id: string
@@ -49,6 +55,8 @@ export interface Account {
   verified: boolean
   suspended: boolean
   suspended_reason: string
+  /** Present only for apps that opt into feature permissions. */
+  feature_permissions?: FeaturePermissionAssignments
   deleted_at: string
   created: string
   updated: string
