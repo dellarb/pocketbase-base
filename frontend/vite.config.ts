@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 interface Fs {
   readdirSync(path: string, opts: { withFileTypes: true }): Array<{ name: string; isDirectory(): boolean }>
   existsSync(path: string): boolean
+  readFileSync(path: string, encoding: 'utf8'): string
 }
 const proc = (globalThis as { process?: { env: Record<string, string | undefined>; getBuiltinModule(id: string): unknown } }).process
 const env = proc?.env ?? {}
@@ -55,6 +56,10 @@ function pageFallback(): Plugin {
  * (src/lib/useVersionCheck.ts).
  */
 const BUILD_ID = Date.now().toString(36)
+const APP_VERSION = String(JSON.parse(fs.readFileSync(`${root}package.json`, 'utf8')).version || 'Unknown')
+const pinFile = `${root}../pocketbase.version`
+const PB_TARGET_VERSION = env.PB_BUILD_TARGET || (fs.existsSync(pinFile)
+  ? fs.readFileSync(pinFile, 'utf8').match(/^PB_VERSION=(\\S+)/m)?.[1] : undefined) || 'Unknown'
 
 function buildVersionFile(): Plugin {
   return {
@@ -62,14 +67,18 @@ function buildVersionFile(): Plugin {
     apply: 'build',
     // emitFile puts it in the build output with no Node imports needed here.
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'version.json', source: `${JSON.stringify({ build: BUILD_ID })}\n` })
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: `${JSON.stringify({ build: BUILD_ID, appVersion: APP_VERSION, pocketbaseTarget: PB_TARGET_VERSION })}\n` })
     },
   }
 }
 
 export default defineConfig({
   plugins: [react(), buildVersionFile(), pageFallback()],
-  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
+  define: {
+    __BUILD_ID__: JSON.stringify(BUILD_ID),
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __PB_TARGET_VERSION__: JSON.stringify(PB_TARGET_VERSION),
+  },
   server: {
     host: '0.0.0.0', // reachable on the LAN
     port: 5173,

@@ -25,6 +25,8 @@ WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund --loglevel=error
 COPY frontend/ ./
+ARG PB_VERSION
+ENV PB_BUILD_TARGET=$PB_VERSION
 # Time zone for displayed dates; keep in step with the runtime TZ below.
 ARG VITE_TIMEZONE=Australia/Perth
 ENV VITE_TIMEZONE=$VITE_TIMEZONE

@@ -211,6 +211,7 @@ function publicView(cfg) {
     sessionHours: cfg.sessionHours,
     idleMinutes: cfg.idleMinutes,
     basePath: cfg.basePath,
+    pbbVersion: require(`${__hooks}/core_version.js`).version,
   }
 }
 

@@ -102,7 +102,10 @@ test('serves the app, SPA fallback, build id, config, JSON 404, security headers
   assert.match(page.text, /<div id="root">/)
   assert.match(page.headers.get('content-security-policy') || '', /script-src 'self'/)
   assert.equal((await api('GET', '/notes/some-id')).status, 200)
-  assert.ok((await api('GET', '/version.json')).json.build)
+  const version = (await api('GET', '/version.json')).json
+  assert.ok(version.build)
+  assert.ok(version.appVersion)
+  assert.match(version.pocketbaseTarget, /^\\d+\\.\\d+\\.\\d+$/)
   assert.equal((await api('GET', '/api/app/config')).json.appName, 'PocketBase Base')
   const miss = await api('GET', '/api/does/not/exist')
   assert.equal(miss.status, 404)

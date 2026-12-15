@@ -13,3 +13,7 @@ interface ImportMeta {
 
 /** Injected by vite.config.ts; identifies this build for the version check. */
 declare const __BUILD_ID__: string
+
+/** Non-secret build metadata. PocketBase target is the build pin, not a runtime probe. */
+declare const __APP_VERSION__: string
+declare const __PB_TARGET_VERSION__: string

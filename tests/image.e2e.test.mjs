@@ -52,6 +52,8 @@ test('image serves the app, the API and the build id', { skip: SKIP }, async () 
   assert.equal(deep.status, 200, 'SPA fallback for deep links')
   const version = await (await fetch(base + '/version.json')).json()
   assert.ok(version.build)
+  assert.ok(version.appVersion)
+  assert.equal(version.pocketbaseTarget, PIN.PB_VERSION)
   const cfg = await (await fetch(base + '/api/app/config')).json()
   assert.equal(cfg.appName, 'PocketBase Base')
   const su = await fetch(base + '/api/collections/_superusers/auth-with-password', {

@@ -57,6 +57,7 @@ test('config and unknown API paths', { skip: SKIP }, async () => {
   assert.equal(cfg.idleMinutes, 0, 'idle sign-out is off unless configured')
   assert.equal(cfg.sessionHours, 8)
   assert.equal(cfg.basePath, '')
+  assert.match(cfg.pbbVersion, /^\\d+\\.\\d+\\.\\d+$/)
   const r = await api('GET', '/api/does/not/exist')
   assert.equal(r.status, 404)
   assert.equal(r.json.message, 'API route not found.')

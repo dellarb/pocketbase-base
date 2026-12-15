@@ -15,8 +15,10 @@ resolving conflicts).
   `frontend/src/main.tsx`, `frontend/vite.config.ts`, core migrations
   (`pb_migrations/1700000000–1709999999_*`), core tests (`tests/core.*`,
   `tests/frontend.*`, `tests/image.*`, `tests/portable.*`, `tests/harness.mjs`,
-  `tests/fixtures/`), `scripts/`, `docker/`, `pocketbase.version`, this file and
-  `docs/`.
+  `tests/fixtures/`), `scripts/dev.sh`, `scripts/package.sh`, `scripts/fetch-pocketbase.sh`,
+  `scripts/check-core.mjs`, `docker/`, `dev-app.example/`, `pocketbase.version`,
+  `frontend/src/vite-env.d.ts`, this file, `LICENSE` and the two base manuals
+  (`docs/pocketbase-base.md`, `docs/production.md`).
 - **App** (each app owns it): `pb_hooks/app_config.js`, `pb_hooks/app_*`,
   migrations from `1710000000`, `frontend/src/app.config.ts`,
   `frontend/src/app/**`, `frontend/public/brand/**`, extra pages
@@ -35,6 +37,9 @@ resolving conflicts).
 - Adopt base releases by merging a tag (`git fetch base --tags && git merge vX.Y.Z`),
   then run the whole suite. Keep the merge commit; the shared history is what
   makes the next merge clean.
+- After adopting a release and before app releases, run `node scripts/check-core.mjs`
+  (or pass the trusted upstream commit before tagging). It reports changed, missing
+  and extra core files without modifying anything. App-specific scripts/docs are app-owned.
 - The app builds, deploys and is versioned on its own. The base release it
   carries is `pb_hooks/core_version.js`.
 

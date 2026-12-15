@@ -54,6 +54,7 @@ can open.
 | Task | Command |
 |---|---|
 | All tests (core e2e, upgrade, downstream, frontend guards, image smoke, app tests) | `node --test tests/*.test.mjs` (needs Docker; build the image first for the image test) |
+| Check downstream core drift (after fetching the trusted base tag) | `node scripts/check-core.mjs [base-ref]` |
 | Type-check / build frontend | `cd frontend && npm run typecheck && npm run build` |
 | Portable release (hooks, migrations, built frontend) | `scripts/package.sh` |
 | Stock-binary test, no Docker | `PB_BIN=$(scripts/fetch-pocketbase.sh) node --test tests/portable.e2e.test.mjs` |

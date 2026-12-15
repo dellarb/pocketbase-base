@@ -52,14 +52,14 @@ app changes behaviour only through the app-owned files below. A few files are
 | `pb_hooks/app_*.pb.js`, `pb_hooks/app_*.js` | **app** | the app's hooks and routes |
 | `pb_migrations/1700000000–1709999999_*` | core | idempotent, rerun-safe |
 | `pb_migrations/1710000000+_*` | **app** | the app's schema (starter example: `1710000000_app_example_notes.js`). The base ships no other app migrations. |
-| `frontend/src/core/**`, `frontend/src/main.tsx`, `frontend/vite.config.ts` | core | shell, auth screens, session handling, accounts, settings, UI kit, build |
+| `frontend/src/core/**`, `frontend/src/main.tsx`, `frontend/src/vite-env.d.ts`, `frontend/vite.config.ts` | core | shell, auth screens, session handling, accounts, settings, UI kit, build |
 | `frontend/src/app.config.ts` | **app** | tagline, logo, sign-in wording, home page, nav, routes |
 | `frontend/<dir>/index.html` | **app** | extra pages (e.g. `admin/index.html` with `basePath: "/admin"`); picked up by the build automatically |
 | `frontend/src/app/**` | **app** | pages, components, `app.css` (brand tokens) |
 | `frontend/public/brand/**` | **app** | logo, favicon |
 | `tests/harness.mjs`, `tests/core.*.test.mjs`, `tests/frontend.auth.test.mjs`, `tests/image.e2e.test.mjs`, `tests/portable.e2e.test.mjs`, `tests/fixtures/` | core | core tests mount core files only + a fixture ladder |
 | `tests/app.*.test.mjs` | **app** | the app's tests, on its real hooks/migrations (starter: `app.example.test.mjs`) |
-| `docker/entrypoint.sh`, `scripts/dev.sh`, `scripts/package.sh`, `scripts/fetch-pocketbase.sh`, `pocketbase.version`, `dev-app.example/` | core | |
+| `docker/entrypoint.sh`, `scripts/dev.sh`, `scripts/package.sh`, `scripts/fetch-pocketbase.sh`, `scripts/check-core.mjs`, `pocketbase.version`, `dev-app.example/` | core | |
 | `Dockerfile`, `frontend/package.json`, `package-lock.json`, `frontend/index.html`, `data.env.example`, `README.md`, `.github/**`, `.trivyignore.yaml` | **shared** | edit if needed; expect conflicts |
 | `AGENTS.md`, `docs/pocketbase-base.md`, `docs/production.md`, `LICENSE` | core | apps document themselves in README/their own docs |
 
@@ -346,10 +346,10 @@ the release, and check nothing drifted:
 
 ```
 CORE="pb_hooks/core_* pb_migrations/170* frontend/src/core frontend/src/main.tsx
-  frontend/vite.config.ts tests/core.* tests/harness.mjs tests/frontend.auth.test.mjs
+  frontend/vite.config.ts frontend/src/vite-env.d.ts tests/core.* tests/harness.mjs tests/frontend.auth.test.mjs
   tests/image.e2e.test.mjs tests/portable.e2e.test.mjs tests/fixtures docker
   scripts/dev.sh scripts/package.sh scripts/fetch-pocketbase.sh pocketbase.version
-  AGENTS.md docs/pocketbase-base.md docs/production.md"
+  scripts/check-core.mjs dev-app.example LICENSE AGENTS.md docs/pocketbase-base.md docs/production.md"
 set -f                                      # let git, not the shell, match the globs
 git checkout v0.2.0 -- $CORE
 git diff --stat v0.2.0 -- $CORE             # must print nothing
@@ -514,3 +514,9 @@ Docker and no mail server, signs in and exercises the core routes. Setting
 `PB_BIN` for the other test files also runs them against that binary instead of
 the image.
 
+
+### Foundation maintenance utilities
+
+- **Core drift:** in a downstream checkout, run `node scripts/check-core.mjs` after fetching the trusted PBB release tag (or `node scripts/check-core.mjs <trusted-commit>` before tagging). The checker compares the adopted version and core paths against that commit, including staged/unstaged changes and extra tracked or nonignored files. Exit 1 means drift; exit 2 means the reference could not be verified. It does not fetch or change files. Run it before downstream release; do not run it against a moving upstream while developing PBB itself. App-owned and shared files are excluded. Ensure the base tag is unambiguous; pass a trusted explicit ref if app tags collide.
+- **Structured logging:** in server hooks, use `require(\`${'${__hooks}'}/core_log.js\`).log(e.app, "info", "orders", "order.completed", { count: 1 })`. Levels are debug/info/warn/error. Use constant identifiers and selected scalar fields only; never log tokens, secrets, raw requests/errors or personal data. Native PocketBase handles storage, retention and log filtering; logs do not replace the transactional audit trail.
+- **Settings > About:** shows the application version (from frontend/package.json), adopted PBB version, pinned PocketBase target, and frontend build ID. The target is a build-time pin, not a live binary version probe; hosting platforms should run the matching version. Keep the app package version in sync with app releases.

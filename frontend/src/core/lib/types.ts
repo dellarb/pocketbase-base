@@ -23,6 +23,8 @@ export interface ServerConfig {
   idleMinutes: number
   /** URL prefix of this shell (app_config.basePath), e.g. "/admin"; "" = site root. */
   basePath: string
+  /** Adopted server-side PBB release. */
+  pbbVersion?: string
 }
 
 /** The signed-in person. */

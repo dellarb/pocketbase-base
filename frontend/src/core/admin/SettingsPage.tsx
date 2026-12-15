@@ -9,6 +9,7 @@ import { messageOf, pb } from '../lib/pb'
 import { useSession } from '../lib/session'
 import { leaveSignInNotice } from '../lib/useAuth'
 import type { Profile } from '../lib/types'
+import { CURRENT_BUILD } from '../lib/version'
 
 /** The signed-in person's own profile and password. Role is not editable here. CORE FILE. */
 export function SettingsPage() {
@@ -28,6 +29,13 @@ export function SettingsPage() {
       <div className="settings">
         <ProfileForm profile={profile} onSaved={onSaved} />
         {hasPassword && <PasswordForm profile={profile} />}
+        <section className="panel" aria-labelledby="about-h">
+          <h2 id="about-h">About</h2>
+          <p><strong>Application version:</strong> {__APP_VERSION__}</p>
+          <p><strong>Foundation version:</strong> {config.pbbVersion || 'Unknown'}</p>
+          <p><strong>PocketBase target:</strong> {__PB_TARGET_VERSION__}</p>
+          <p><strong>Frontend build:</strong> {CURRENT_BUILD}</p>
+        </section>
       </div>
     </>
   )
