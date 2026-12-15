@@ -105,7 +105,7 @@ test('serves the app, SPA fallback, build id, config, JSON 404, security headers
   const version = (await api('GET', '/version.json')).json
   assert.ok(version.build)
   assert.ok(version.appVersion)
-  assert.match(version.pocketbaseTarget, /^\\d+\\.\\d+\\.\\d+$/)
+  assert.match(version.pocketbaseTarget, /^\d+\.\d+\.\d+$/)
   assert.equal((await api('GET', '/api/app/config')).json.appName, 'PocketBase Base')
   const miss = await api('GET', '/api/does/not/exist')
   assert.equal(miss.status, 404)

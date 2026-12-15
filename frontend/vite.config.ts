@@ -59,7 +59,7 @@ const BUILD_ID = Date.now().toString(36)
 const APP_VERSION = String(JSON.parse(fs.readFileSync(`${root}package.json`, 'utf8')).version || 'Unknown')
 const pinFile = `${root}../pocketbase.version`
 const PB_TARGET_VERSION = env.PB_BUILD_TARGET || (fs.existsSync(pinFile)
-  ? fs.readFileSync(pinFile, 'utf8').match(/^PB_VERSION=(\\S+)/m)?.[1] : undefined) || 'Unknown'
+  ? fs.readFileSync(pinFile, 'utf8').match(/^PB_VERSION=(\S+)/m)?.[1] : undefined) || 'Unknown'
 
 function buildVersionFile(): Plugin {
   return {
