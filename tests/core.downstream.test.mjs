@@ -75,7 +75,8 @@ before(async () => {
 const start = () => startPocketBase({
   dataDir: pb?.dataDir,
   hooksDir: join(root, 'pb_hooks'), migrationsDir: join(root, 'pb_migrations'), publicDir: join(root, 'pb_public'),
-  env: testEnv(mail, { AUTH_MFA: 'off', AUTH_SESSION_HOURS: '168', AUTH_IDLE_MINUTES: '0' }),
+  // Mail set in /_/ (as an operator would), not in env.
+  env: testEnv({ AUTH_MFA: 'off', AUTH_SESSION_HOURS: '168', AUTH_IDLE_MINUTES: '0' }), mail,
 })
 
 after(() => {

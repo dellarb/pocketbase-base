@@ -67,9 +67,11 @@ export async function startMailpit() {
  * reused across restarts. `hooksDir`/`migrationsDir` default to this checkout;
  * `publicDir` is optional (must be the sibling of `hooksDir` named pb_public
  * for core_routes' base-path page). `encryptionEnv` names the variable passed
- * to --encryptionEnv (default PB_ENCRYPTION_KEY, as the image does).
+ * to --encryptionEnv (default PB_ENCRYPTION_KEY, as the image does). `mail`
+ * (a startMailpit()) is saved as the relay in /_/ settings after start, the
+ * way an operator configures mail; or wire it through env with testEnv(mail).
  */
-export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsDir, publicDir, encryptionEnv = 'PB_ENCRYPTION_KEY', expectFail = false } = {}) {
+export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsDir, publicDir, encryptionEnv = 'PB_ENCRYPTION_KEY', expectFail = false, mail } = {}) {
   const port = await freePort()
   const base = `http://127.0.0.1:${port}`
   const dir = dataDir || mkdtempSync(join(tmpdir(), 'pbb-e2e-'))
@@ -145,6 +147,12 @@ export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsD
   const suAuth = await api('POST', '/api/collections/_superusers/auth-with-password',
     { identity: 'su@example.com', password: 'su-password-123' })
   const su = suAuth.status === 200 ? suAuth.json.token : null
+  if (mail && su) {
+    await ok(api('PATCH', '/api/settings', {
+      smtp: { enabled: true, host: '127.0.0.1', port: mail.smtp, username: '', password: '', tls: false },
+      meta: { senderAddress: 'noreply@example.com', senderName: 'E2E App' },
+    }, su))
+  }
 
   return {
     base, dataDir: dir, api, ok, su, logs,
@@ -240,18 +248,21 @@ export async function inviteAndAccept(pb, mail, adminToken, email, role, passwor
   return inv.user_id
 }
 
-/** Env for a test instance wired to Mailpit, with a bootstrap admin. */
+/**
+ * Env for a test instance with a bootstrap admin. `testEnv(mail, extra)` wires
+ * mail through SMTP_* env; `testEnv(extra)` leaves mail out (pass `mail` to
+ * startPocketBase to set it in /_/ instead).
+ */
 export function testEnv(mail, extra = {}) {
+  const wired = !!mail && typeof mail.smtp === 'number'
   return {
     APP_ENV: 'development',
     AUTH_METHODS: 'password,otp',
     AUTH_MFA: 'admin',
-    SMTP_HOST: '127.0.0.1',
-    SMTP_PORT: String(mail.smtp),
-    SMTP_SENDER_ADDRESS: 'noreply@example.com',
+    ...(wired ? { SMTP_HOST: '127.0.0.1', SMTP_PORT: String(mail.smtp), SMTP_SENDER_ADDRESS: 'noreply@example.com' } : {}),
     RATE_LIMITS: 'off',
     BOOTSTRAP_ADMIN_EMAIL: 'admin@example.com',
     BOOTSTRAP_ADMIN_PASSWORD: 'admin-password-1',
-    ...extra,
+    ...(wired ? extra : { ...(mail || {}), ...extra }),
   }
 }
