@@ -340,6 +340,22 @@ git fetch base --tags
 git merge v0.2.0                         # a tag, not base/main
 ```
 
+Git merges core files silently when the app's earlier edits do not overlap
+the base's, so after the merge (conflicts or not) put every core path back to
+the release, and check nothing drifted:
+
+```
+CORE="pb_hooks/core_* pb_migrations/170* frontend/src/core frontend/src/main.tsx
+  frontend/vite.config.ts tests/core.* tests/harness.mjs tests/frontend.auth.test.mjs
+  tests/image.e2e.test.mjs tests/portable.e2e.test.mjs tests/fixtures docker
+  scripts/dev.sh scripts/package.sh scripts/fetch-pocketbase.sh pocketbase.version
+  AGENTS.md docs/pocketbase-base.md docs/production.md"
+set -f                                      # let git, not the shell, match the globs
+git checkout v0.2.0 -- $CORE
+git diff --stat v0.2.0 -- $CORE             # must print nothing
+set +f
+```
+
 Then: `cd frontend && npm install` if `package.json` changed, `npm run
 typecheck`, `node --test tests/*.test.mjs`, rebuild the image, deploy. The
 upgrade is in the app's history as one merge commit; to back out, revert that
