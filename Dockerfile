@@ -20,6 +20,8 @@ FROM ghcr.io/muchobien/pocketbase:${PB_VERSION}@${PB_IMAGE_DIGEST} AS pocketbase
 # --- frontend -----------------------------------------------------------------
 # Every base is pinned by digest (Dependabot proposes bumps): the builder stage
 # does not ship, but a floating tag makes builds unreproducible.
+# node:24 is the current Active LTS (Krypton); it moves to LTS 26 (Lithium) on
+# purpose, not by a Dependabot PR, when CI (setup-node, node --test) moves too.
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS frontend
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
@@ -34,7 +36,7 @@ RUN npm run build
 
 # --- runtime ------------------------------------------------------------------
 # A supported Alpine release, digest-pinned like the bases above.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 # Upgrade base packages first: a pinned digest freezes that day's patch level,
 # and Alpine security fixes land between releases.
