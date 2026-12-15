@@ -4,7 +4,8 @@
 //     root serves the app's own public page;
 //   - its own ladder (processor < admin) and a collection rule built with
 //     ruleAtLeast();
-//   - 7-day sliding sessions, no idle sign-out;
+//   - 7-day sliding sessions and a 30-minute idle sign-out, declared in
+//     app_config.js (sessionHours/idleMinutes) rather than env;
 //   - an app-owned auth collection (`applicants`, emailed code only, 4-hour
 //     tokens) configured by the app's own boot hook, which the core must
 //     neither reconfigure nor let into core routes.
@@ -20,6 +21,8 @@ const APP_CONFIG = `module.exports = {
   roles: [{ value: "processor", label: "Processor" }, { value: "admin", label: "Admin" }],
   defaultRole: "processor",
   basePath: "/admin",
+  sessionHours: 168,
+  idleMinutes: 30,
 }`
 
 const APP_BOOT = `/// <reference path="../pb_data/types.d.ts" />
@@ -75,8 +78,9 @@ before(async () => {
 const start = () => startPocketBase({
   dataDir: pb?.dataDir,
   hooksDir: join(root, 'pb_hooks'), migrationsDir: join(root, 'pb_migrations'), publicDir: join(root, 'pb_public'),
-  // Mail set in /_/ (as an operator would), not in env.
-  env: testEnv({ AUTH_MFA: 'off', AUTH_SESSION_HOURS: '168', AUTH_IDLE_MINUTES: '0' }), mail,
+  // Mail set in /_/ (as an operator would), not in env. Session length and
+  // idle sign-out likewise come from app_config here, not env.
+  env: testEnv({ AUTH_MFA: 'off' }), mail,
 })
 
 after(() => {
@@ -93,8 +97,8 @@ let adminToken, processorToken
 test('config reflects the app: base path, ladder, session policy', { skip: SKIP }, async () => {
   const cfg = await pb.ok(pb.api('GET', '/api/app/config'))
   assert.equal(cfg.basePath, '/admin')
-  assert.equal(cfg.sessionHours, 168)
-  assert.equal(cfg.idleMinutes, 0)
+  assert.equal(cfg.sessionHours, 168, 'sessionHours from app_config, no env')
+  assert.equal(cfg.idleMinutes, 30, 'idleMinutes from app_config, no env')
   assert.deepEqual(cfg.roles.map((r) => r.value), ['processor', 'admin'])
   const users = await pb.ok(pb.api('GET', '/api/collections/users', undefined, pb.su))
   assert.equal(users.authToken.duration, 168 * 3600)

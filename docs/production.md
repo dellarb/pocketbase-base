@@ -36,7 +36,7 @@ Set **`APP_ENV=production`**. Boot then refuses to start unless:
 | Settings encryption | a 32-character key in the variable PocketBase's `--encryptionEnv` names (the image: `PB_ENCRYPTION_KEY`) |
 | `RATE_LIMITS` | not `off` |
 | `SUPERUSER_IPS` | set: the admin network/VPN that may use the superuser API, or `any` when the proxy/platform in front blocks it |
-| `SUPERUSER_MFA` | stated explicitly: `off` (default everywhere; password + allowlist) or `on` (emailed code too) |
+| `SUPERUSER_MFA` | stated (env, or `superuserMfa` in `app_config.js`; env wins): `off` (default everywhere; password + allowlist) or `on` (emailed code too) |
 | `DEV_SUPERUSER_SYNC` | not `1` (the entrypoint refuses it before PocketBase starts) |
 
 It does **not** add a second factor to superusers by itself: say which you want.
@@ -48,8 +48,9 @@ Also choose:
 
 - `AUTH_METHODS` and `AUTH_MFA`: MFA is the operator's call per app; `all` for
   anything sensitive, at least `admin`. Boot logs a warning when it is `off`.
-- `AUTH_SESSION_HOURS` (default 8) and `AUTH_IDLE_MINUTES` (default 0 = off): see
-  [Sessions](#sessions).
+- `AUTH_SESSION_HOURS` and `AUTH_IDLE_MINUTES`: env wins over the `sessionHours`/
+  `idleMinutes` defaults in `app_config.js` (built-in defaults when neither says:
+  8 hours, idle off). See [Sessions](#sessions).
 - `TRUSTED_PROXY_HEADERS`: see [Reverse proxy](#reverse-proxy).
 - First boot only: `BOOTSTRAP_ADMIN_*`, then remove them.
 
@@ -72,9 +73,10 @@ own controls:
 
 - `SUPERUSER_IPS`: PocketBase refuses every superuser request from any other IP.
   It only sees real client IPs if `TRUSTED_PROXY_HEADERS` is set (below).
-- **Superuser MFA is off by default** (`SUPERUSER_MFA=off`, and production
-  requires the value to be stated). The trade: no lock-out when mail is down,
-  but the password is the only secret. Set `SUPERUSER_MFA=on` to require an
+- **Superuser MFA is off by default** (env `SUPERUSER_MFA`, else `superuserMfa`
+  in `app_config.js`, else off; production requires it stated in one of the two).
+  The trade: no lock-out when mail is down,
+  but the password is the only secret. Set it `on` to require an
   emailed code as well (needs working SMTP and real, monitored addresses).
   With `off`, block `/_/` at the proxy too (below) and use a long unique
   password.
@@ -100,12 +102,14 @@ settings are used and never overwritten on restart.
 
 The frontend keeps the PocketBase token in `localStorage` (the SDK default).
 
-- **Lifetime (sliding)**: `AUTH_SESSION_HOURS`. While the app is open it renews
+- **Lifetime (sliding)**: the resolved session length (`AUTH_SESSION_HOURS` env,
+  else `sessionHours` in `app_config.js`, else 8h). While the app is open it renews
   the token before it runs out, so people in regular use stay signed in; a
   browser closed or asleep for longer than that signs in again. A copied token
   dies within that time unless it is itself refreshed or the account is changed
   (below).
-- **Idle sign-out** (off by default): with `AUTH_IDLE_MINUTES` set, an open
+- **Idle sign-out** (off by default): with a non-zero resolved idle limit
+  (`AUTH_IDLE_MINUTES` env, else `idleMinutes` in `app_config.js`), an open
   browser signs out after that many minutes without activity, across all tabs,
   including when a closed browser is reopened. Use it on shared machines.
 - **Server-side cut-off**: suspending, deleting or changing the role of an

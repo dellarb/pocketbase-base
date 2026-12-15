@@ -8,7 +8,7 @@ import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { PIN, REPO, freePort } from './harness.mjs'
+import { PIN, REPO, configuredAppName, freePort } from './harness.mjs'
 
 const IMAGE = process.env.APP_IMAGE || 'pocketbase-base:latest'
 const SKIP = spawnSync('docker', ['image', 'inspect', IMAGE], { stdio: 'ignore' }).status === 0 ? false : `image ${IMAGE} not built`
@@ -55,7 +55,9 @@ test('image serves the app, the API and the build id', { skip: SKIP }, async () 
   assert.ok(version.appVersion)
   assert.equal(version.pocketbaseTarget, PIN.PB_VERSION)
   const cfg = await (await fetch(base + '/api/app/config')).json()
-  assert.equal(cfg.appName, 'PocketBase Base')
+  // The app's configured name (pb_hooks/app_config.js; no APP_NAME is set
+  // here), not a hard-coded one: an app with its own name must pass this.
+  assert.equal(cfg.appName, configuredAppName())
   const su = await fetch(base + '/api/collections/_superusers/auth-with-password', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ identity: 'su@example.com', password: 'su-password-123' }),

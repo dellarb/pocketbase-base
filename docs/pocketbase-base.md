@@ -48,7 +48,7 @@ app changes behaviour only through the app-owned files below. A few files are
 | Path | Owner | Notes |
 |---|---|---|
 | `pb_hooks/core_*.pb.js`, `pb_hooks/core_*.js` | core | boot, auth, accounts, routes, helpers; `core_version.js` = the base release |
-| `pb_hooks/app_config.js` | **app** | app name fallback, **role ladder**, default role, `basePath`, CSP |
+| `pb_hooks/app_config.js` | **app** | app name fallback, **role ladder**, default role, `basePath`, session/idle defaults, superuser MFA, CSP |
 | `pb_hooks/app_*.pb.js`, `pb_hooks/app_*.js` | **app** | the app's hooks and routes |
 | `pb_migrations/1700000000–1709999999_*` | core | idempotent, rerun-safe |
 | `pb_migrations/1710000000+_*` | **app** | the app's schema (starter example: `1710000000_app_example_notes.js`). The base ships no other app migrations. |
@@ -82,10 +82,10 @@ core file downstream.
 | Content-Security-Policy | `app_config.js` `contentSecurityPolicy` | strict same-origin |
 | Branding, home, navigation, routes | `app.config.ts` `tagline`, `logo`, `home`, `nav`, `routes`; `src/app/app.css`; `public/brand/` | starter |
 | Sign-in screen wording | `app.config.ts` `signIn: { title, lead, note }` (`note`: text, a component, or `null`) | "Sign in", invitation-only line |
-| Session length (sliding) | `AUTH_SESSION_HOURS` | 8 |
-| Inactivity sign-out | `AUTH_IDLE_MINUTES` | 0 (off) |
+| Session length (sliding) | `app_config.js` `sessionHours` (`AUTH_SESSION_HOURS` env wins) | 8 |
+| Inactivity sign-out | `app_config.js` `idleMinutes` (`AUTH_IDLE_MINUTES` env wins) | 0 (off) |
 | Sign-in methods, user MFA | `AUTH_METHODS`, `AUTH_MFA` | password, off |
-| Superuser second factor | `SUPERUSER_MFA` | off |
+| Superuser second factor | `app_config.js` `superuserMfa` (`SUPERUSER_MFA` env wins; production requires it stated in one of the two) | off |
 | Mail | `/_/` Settings > Mail, or `SMTP_*` env (wins) | none |
 | Own auth collection (customers, applicants…) | app migration + app boot hook (`app_*.pb.js`) setting its own methods and token lifetime; in the browser, its own `PocketBase` instance with its own `LocalAuthStore` key, reusing `core/lib/authGuard.ts`. Core touches only `users` and `_superusers`, and core rules and routes accept only `users` | — |
 | Business logic, schema | `app_*.pb.js`, migrations from `1710000000`, `src/app/**` | — |
@@ -126,13 +126,15 @@ token that never passed the second factor. The policy applied is recorded in
 without a record (first boot of this version) counts as changed: MFA-covered
 accounts sign in again once.
 
-**Session lifetime (sliding).** Tokens last `AUTH_SESSION_HOURS` (default 8).
+**Session lifetime (sliding).** Tokens last `AUTH_SESSION_HOURS` env, else
+`sessionHours` in `app_config.js`, else 8.
 While the app is open, the browser renews the token once less than half its
 lifetime (capped at a day) remains, on a timer and on focus/wake, with one
 shared stamp so tabs do not all refresh (`useAuth.ts`, decisions in
 `authGuard.ts`). So an open app stays signed in; a browser closed or asleep
-for longer than the lifetime signs in again. `AUTH_IDLE_MINUTES` (default 0 =
-off, served in `/api/app/config`) additionally signs an open but untouched
+for longer than the lifetime signs in again. The resolved idle sign-out
+(`AUTH_IDLE_MINUTES` env, else `idleMinutes` in `app_config.js`, else 0 = off;
+served in `/api/app/config`) additionally signs an open but untouched
 browser out, shared across tabs (`useIdleSignOut.ts`) — for shared
 workstations.
 
@@ -158,7 +160,8 @@ token locally; server-side revocation is the token-key rotation above.
 setting (rightmost IP), without which the allowlist and rate limits only see the
 proxy. Left unset, the stored trusted-proxy setting is not touched, so a host
 that manages it keeps working; `none` clears it. **Superuser MFA is opt-in**
-(`SUPERUSER_MFA=off` by default, and it must be stated in production): `off` =
+(`SUPERUSER_MFA` env, else `superuserMfa` in `app_config.js`, else off; in
+production it must be stated in one of the two): `off` =
 password plus the allowlist, chosen to avoid a mail-dependent lock-out of `/_/`;
 `on` = password plus an emailed code (needs mail, independent of the app's
 `AUTH_METHODS`). With `off`, blocking `/_/` at the proxy and a strong password
@@ -215,7 +218,10 @@ purges do not cascade, and `action` is free text so apps can log their own.
 Two sources, on purpose: **mail settings are configured in `/_/`** (stored in the
 DB, encrypted with the settings key, and therefore inside the data backup);
 the `SMTP_*` env vars are a fallback that **wins when set** — for a fresh
-instance, or to recover from a broken dashboard. Everything else is env. A
+instance, or to recover from a broken dashboard. Everything else is env, with
+`app_config.js` defaults for the app name, session length, idle sign-out and
+superuser MFA (the env var wins over the config value; neither set means the
+built-in default). A
 missing relay is a boot **warning**, not an error, so a fresh instance starts
 and `/_/` can be used to configure it (`SMTP_REQUIRED=1` makes it an error).
 
@@ -228,9 +234,10 @@ without the flag (which encrypts nothing) does not. The Docker image passes
 
 See `data.env.example` for the full annotated list. Boot **refuses to start** on:
 missing/unknown `APP_ENV`; bad `PB_PUBLIC_URL`; unknown `AUTH_METHODS`/`AUTH_MFA`;
-MFA without both factors; unknown `SUPERUSER_MFA` or `SUPERUSER_MFA=on` with no
+MFA without both factors; unknown superuser MFA (env or `app_config.superuserMfa`)
+or resolved `on` with no
 mail (env or `/_/`); no mail with `SMTP_REQUIRED=1`; out-of-range
-`AUTH_SESSION_HOURS`/`AUTH_IDLE_MINUTES`; malformed
+session/idle values (env or `app_config.sessionHours`/`idleMinutes`); malformed
 `SUPERUSER_IPS`/`TRUSTED_PROXY_HEADERS`; half-set `BOOTSTRAP_ADMIN_*`
 or a short bootstrap password; a bootstrap email that already has an account
 (without `BOOTSTRAP_RECOVERY=1`); a settings key that is set but not 32
@@ -239,8 +246,9 @@ chars; an invalid ladder or `basePath`; users holding unlisted roles; a
 
 **`APP_ENV=production`** additionally requires an https `PB_PUBLIC_URL`,
 settings encryption, rate limits on, `SUPERUSER_IPS` (a list, or `any`) **and
-an explicit `SUPERUSER_MFA`** (no implicit default: `off` is a decision, not a
-fallthrough);
+a stated superuser MFA** (no implicit default: `off` is a decision, not a
+fallthrough; state it as `SUPERUSER_MFA` env or `superuserMfa` in
+`app_config.js`);
 refuses `DEV_SUPERUSER_SYNC=1` (also in the entrypoint). MFA for app users stays
 the operator's choice (`AUTH_MFA`; a warning when off), and `SUPERUSER_MFA=off`
 logs a warning naming the compensating controls.
@@ -266,7 +274,7 @@ without the marker, e.g. an app adopting the base), boot refuses unless
 5. `users`: password/OTP on/off, OTP length 6 / 10 min, MFA rule, token
    lifetime, new-location alert (on with password sign-in only), mail templates
    (links under `basePath`). `_superusers`: token lifetime; OTP + MFA only when
-   `SUPERUSER_MFA=on` (set to `false` otherwise, so an old database converges).
+   the resolved superuser MFA is on (set to `false` otherwise, so an old database converges).
    A stricter MFA policy than last boot rotates the covered accounts' tokens.
 6. Bootstrap admin, once (refuses an existing account without `BOOTSTRAP_RECOVERY=1`).
 7. Log one summary line, starting `pocketbase-base <release>:`.
@@ -279,8 +287,9 @@ Other CLI commands (`superuser upsert`, `migrate`) skip all of it.
    squash; merges depend on it):
    `git clone --origin base <base-url> my-app && cd my-app && git checkout -B main v0.1.0`,
    then `git remote add origin <your-repo>` and push. Work on `main`.
-2. `pb_hooks/app_config.js`: `appName`, the role ladder, `defaultRole`, and
-   `basePath` if the shell does not own the site root.
+2. `pb_hooks/app_config.js`: `appName`, the role ladder, `defaultRole`,
+   `sessionHours`/`idleMinutes`/`superuserMfa` (the env vars win when set),
+   and `basePath` if the shell does not own the site root.
 3. Frontend: `src/app.config.ts` (tagline, logo, sign-in wording, home, nav,
    routes), `src/app/app.css` (brand tokens), `public/brand/` (logo, favicon).
 4. Replace the starter example: delete `pb_migrations/1710000000_app_example_notes.js`,
@@ -414,6 +423,7 @@ Written on 0.42, re-verified on 0.43.1 by the full suite (the version in `pocket
 | Tagged releases, version in `core_version.js` | An app can say which base it runs and adopt a known, tested state; a file travels with every merge and every build, a tag needs git |
 | Extension points as plain config, not plugins | `app_config.js`/`app.config.ts` keys and env cover every difference seen in real apps; a plugin system would be more base to maintain than the apps it serves |
 | Sliding sessions, idle sign-out opt-in | Re-signing in all day is friction with little security gain on per-user machines; an unused browser still expires with the token. Shared machines opt in to `AUTH_IDLE_MINUTES` |
+| `sessionHours`/`idleMinutes`/`superuserMfa` in `app_config.js`, env wins | An app declares its session policy and superuser MFA with its other config, including on hosts where env is not the app's to set. An `app_config.js` without the keys (every existing app) resolves to the same built-in defaults as before, and production still refuses a superuser MFA stated nowhere |
 | Only a 401 for the current token ends a browser session | 403/404 mean "not allowed this", 429/5xx are transient; and a late response must never clear (or resurrect) a newer session |
 | Rotate tokens when MFA gets stricter | Same reason as role changes: MFA is checked at sign-in only, and sliding renewal would otherwise keep a pre-MFA token alive indefinitely |
 | Re-sync `ruleAtLeast()` rules at boot | Snapshot rules silently diverged from the ladder; re-applying by their lowest role keeps "at least X" meaning that, and a vanished minimum fails loudly |
@@ -480,8 +490,8 @@ first boot creates the bootstrap admin (once). That example needs no mail server
 | `PB_PORT`, healthcheck | `--http=...`; probe `/api/health` |
 
 **First boot in production.** Required: https `PB_PUBLIC_URL`, settings
-encryption (`--encryptionEnv`), `SUPERUSER_IPS` (or `any`), explicit
-`SUPERUSER_MFA` (§7). Mail can be configured in `/_/` after the first boot (or
+encryption (`--encryptionEnv`), `SUPERUSER_IPS` (or `any`), a stated
+`SUPERUSER_MFA` (env or `app_config.superuserMfa`, §7). Mail can be configured in `/_/` after the first boot (or
 given as `SMTP_*`); until then the boot warns and nothing is emailed.
 
 **On a hosting platform** that runs stock PocketBase from a release tree:
@@ -495,7 +505,7 @@ given as `SMTP_*`); until then the boot warns and nothing is emailed.
   `TRUSTED_PROXY_HEADERS` unset so the base does not overwrite it.
 - *Superuser access*: if the platform blocks `/_/` and the superuser API itself
   (and administers the app through its own superuser), use `SUPERUSER_IPS=any`
-  and `SUPERUSER_MFA=off`; an address list or an emailed code would get in its
+  and superuser MFA off (env or `app_config.js`); an address list or an emailed code would get in its
   way.
 - *Mail*: outbound SMTP must be allowed by the platform's network policy;
   configure the relay in `/_/` (or the platform's settings UI) or as `SMTP_*`

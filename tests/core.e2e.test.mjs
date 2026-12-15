@@ -552,6 +552,69 @@ test('a stricter MFA policy ends sessions that never passed MFA; an unchanged on
   }
 })
 
+test('app_config defaults: session length, idle sign-out and superuser MFA (env wins)', { skip: SKIP }, async () => {
+  // No AUTH_SESSION_HOURS / AUTH_IDLE_MINUTES / SUPERUSER_MFA env anywhere in
+  // the first and third boots: the values must come from app_config.js.
+  const hooks = mkdtempSync(join(tmpdir(), 'pbb-hooks-'))
+  temps.push(hooks)
+  cpSync(core.hooks, hooks, { recursive: true })
+  const write = (extra) => writeFileSync(join(hooks, 'app_config.js'),
+    `module.exports = { appName: "Core Test", roles: [{ value: "member", label: "Member" }, { value: "staff", label: "Staff" }, { value: "admin", label: "Admin" }], defaultRole: "member", ${extra} }`)
+  write('sessionHours: 24, idleMinutes: 30, superuserMfa: "on"')
+  let inst = await boot({ hooksDir: hooks, env: env() })
+  temps.push(inst.dataDir)
+  try {
+    const cfg = await inst.ok(inst.api('GET', '/api/app/config'))
+    assert.equal(cfg.sessionHours, 24, 'sessionHours from app_config')
+    assert.equal(cfg.idleMinutes, 30, 'idleMinutes from app_config')
+    assert.equal(inst.su, null, 'superuserMfa "on" from app_config demands the emailed code')
+    const su = await login(inst, mail, 'su@example.com', 'su-password-123', '_superusers')
+    const supers = await inst.ok(inst.api('GET', '/api/collections/_superusers', undefined, su))
+    assert.equal(supers.mfa.enabled, true)
+    assert.equal(supers.otp.enabled, true)
+    assert.equal(supers.authToken.duration, 24 * 3600, 'superuser tokens follow the configured session length')
+    const users = await inst.ok(inst.api('GET', '/api/collections/users', undefined, su))
+    assert.equal(users.authToken.duration, 24 * 3600)
+  } finally {
+    inst.stop()
+  }
+  // Env wins over app_config when it says something.
+  inst = await boot({ hooksDir: hooks, env: env({ AUTH_SESSION_HOURS: '2', AUTH_IDLE_MINUTES: '5', SUPERUSER_MFA: 'off' }) })
+  temps.push(inst.dataDir)
+  try {
+    const cfg = await inst.ok(inst.api('GET', '/api/app/config'))
+    assert.equal(cfg.sessionHours, 2, 'AUTH_SESSION_HOURS wins')
+    assert.equal(cfg.idleMinutes, 5, 'AUTH_IDLE_MINUTES wins')
+    assert.ok(inst.su, 'SUPERUSER_MFA=off wins over app_config "on"')
+  } finally {
+    inst.stop()
+  }
+  // Stated in app_config, a production boot needs no SUPERUSER_MFA env.
+  write('sessionHours: 24, idleMinutes: 30, superuserMfa: "off"')
+  inst = await boot({ hooksDir: hooks, env: env({
+    APP_ENV: 'production', PB_PUBLIC_URL: 'https://app.example.com', RATE_LIMITS: 'on', SUPERUSER_IPS: 'any',
+  }) })
+  temps.push(inst.dataDir)
+  try {
+    assert.ok(inst.su, 'production boots on the superuserMfa stated in app_config')
+    assert.match(inst.logs(), /superuserMfa=off/)
+  } finally {
+    inst.stop()
+  }
+  // Invalid values in app_config refuse the boot, naming the key.
+  for (const [extra, pattern] of [
+    ['sessionHours: 0', /app_config\.sessionHours must be a whole number from 1 to 720/],
+    ['idleMinutes: -1', /app_config\.idleMinutes must be a whole number from 0 to 1440/],
+    ['superuserMfa: "maybe"', /app_config\.superuserMfa must be off or on/],
+  ]) {
+    write(extra)
+    const r = await boot({ hooksDir: hooks, env: env(), expectFail: true })
+    temps.push(r.dataDir)
+    assert.notEqual(r.status, 0, `should refuse app_config ${extra}`)
+    assert.match(r.output, pattern)
+  }
+})
+
 test('superuser MFA does not depend on the app sign-in methods', { skip: SKIP }, async () => {
   const inst = await boot({ env: env({ AUTH_METHODS: 'password', AUTH_MFA: 'off', SUPERUSER_MFA: 'on' }) })
   temps.push(inst.dataDir)

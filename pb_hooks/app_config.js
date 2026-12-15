@@ -36,6 +36,28 @@ module.exports = {
   basePath: "",
 
   /**
+   * Token lifetime in hours (1-720): how long an unused session survives
+   * (the open app renews it before expiry, sliding). The AUTH_SESSION_HOURS
+   * env var wins over this when set.
+   */
+  sessionHours: 8,
+
+  /**
+   * Sign an open but untouched browser out after this many minutes
+   * (0 = never; 0-1440). The AUTH_IDLE_MINUTES env var wins over this.
+   */
+  idleMinutes: 0,
+
+  /**
+   * Emailed code as a second superuser factor: "off" (password + the
+   * SUPERUSER_IPS allowlist) or "on" (needs working mail; can lock every
+   * superuser out of /_/ if mail breaks). The SUPERUSER_MFA env var wins
+   * over this when set. Production requires the choice stated in one of
+   * the two places; there is no implicit default there.
+   */
+  superuserMfa: "off",
+
+  /**
    * Optional: replace the core Content-Security-Policy (core_routes.pb.js) when
    * the app loads anything from another origin. Keep script-src 'self'.
    */

@@ -12,10 +12,11 @@
 //   APP_NAME                 optional, overrides app_config.appName
 //   AUTH_METHODS             password,otp (default "password"); "otp" = magic link + code
 //   AUTH_MFA                 off | all | <role>  (default off); needs password AND otp
-//   AUTH_SESSION_HOURS       token lifetime, 1-720 (default 8). The browser renews the token
-//                            while it is open (sliding), so this is how long an UNUSED
-//                            session survives
-//   AUTH_IDLE_MINUTES        browser signs out after this much inactivity, 0 = never (default 0)
+//   AUTH_SESSION_HOURS       token lifetime, 1-720 (default: app_config.sessionHours,
+//                            else 8). The browser renews the token while it is open
+//                            (sliding), so this is how long an UNUSED session survives
+//   AUTH_IDLE_MINUTES        browser signs out after this much inactivity, 0 = never
+//                            (default: app_config.idleMinutes, else 0)
 //   SMTP_HOST/PORT/USERNAME/PASSWORD/TLS     optional; OVERRIDES the SMTP settings saved in
 //                            /_/. Configure mail in the dashboard; use these as a fallback
 //                            for a fresh database or a broken dashboard
@@ -25,8 +26,9 @@
 //   RATE_LIMITS              on (default) | off (refused in production)
 //   SUPERUSER_IPS            IPs/CIDRs allowed to use superuser APIs, or "any" (required in
 //                            production; "any" = a proxy/platform in front restricts it)
-//   SUPERUSER_MFA            off (default) | on — emailed code as a second superuser factor.
-//                            Must be set explicitly in production (no implicit default)
+//   SUPERUSER_MFA            off | on — emailed code as a second superuser factor.
+//                            Default: app_config.superuserMfa, else off. Must be stated
+//                            in production (env or app_config; no implicit default there)
 //   TRUSTED_PROXY_HEADERS    e.g. X-Forwarded-For: client-IP header set by your proxy.
 //                            Unset = leave the stored setting alone (a host may manage it);
 //                            "none" = clear it
@@ -35,6 +37,7 @@
 //   DEV_SUPERUSER_SYNC       read only to refuse it in production (see docker/entrypoint.sh)
 
 const roles = require(`${__hooks}/core_roles.js`)
+const appConfig = require(`${__hooks}/app_config.js`)
 
 function env(name, fallback) {
   const v = $os.getenv(name)
@@ -49,6 +52,23 @@ function intIn(errors, name, fallback, min, max) {
   const raw = env(name, String(fallback))
   const n = /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN
   if (!(n >= min && n <= max)) errors.push(name + " must be a whole number from " + min + " to " + max + " (got " + JSON.stringify(raw) + ")")
+  return n
+}
+
+/**
+ * An integer setting with three layers: the env var (wins), then the app's
+ * app_config.js value, then `fallback`. An invalid value at the winning
+ * layer is a boot error naming that layer; an app_config.js without the key
+ * (every app_config written before the key existed) falls through.
+ */
+function intSetting(errors, name, configName, configValue, fallback, min, max) {
+  if (env(name, "") !== "") return intIn(errors, name, fallback, min, max)
+  if (configValue === undefined || configValue === null || configValue === "") return fallback
+  const raw = String(configValue).trim()
+  const n = /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN
+  if (!(n >= min && n <= max)) {
+    errors.push("app_config." + configName + " must be a whole number from " + min + " to " + max + " (got " + JSON.stringify(configValue) + ")")
+  }
   return n
 }
 
@@ -114,8 +134,8 @@ function read(app) {
     errors.push("AUTH_MFA needs both factors: set AUTH_METHODS=password,otp")
   }
 
-  cfg.sessionHours = intIn(errors, "AUTH_SESSION_HOURS", 8, 1, 720)
-  cfg.idleMinutes = intIn(errors, "AUTH_IDLE_MINUTES", 0, 0, 1440)
+  cfg.sessionHours = intSetting(errors, "AUTH_SESSION_HOURS", "sessionHours", appConfig.sessionHours, 8, 1, 720)
+  cfg.idleMinutes = intSetting(errors, "AUTH_IDLE_MINUTES", "idleMinutes", appConfig.idleMinutes, 0, 0, 1440)
 
   try {
     cfg.basePath = roles.basePath()
@@ -145,15 +165,25 @@ function read(app) {
   if (cfg.smtpRequired !== "0" && cfg.smtpRequired !== "1") errors.push("SMTP_REQUIRED must be 0 or 1")
   cfg.smtpRequired = cfg.smtpRequired === "1"
 
-  cfg.superuserMfa = env("SUPERUSER_MFA", "off")
+  // Env wins, then the app's stated choice in app_config.superuserMfa, then
+  // off. An app_config without the key (written before it existed) falls
+  // through to off outside production.
+  const suEnv = env("SUPERUSER_MFA", "")
+  const suConfig = appConfig.superuserMfa === undefined || appConfig.superuserMfa === null
+    ? "" : String(appConfig.superuserMfa).trim()
+  cfg.superuserMfa = suEnv || suConfig || "off"
   if (cfg.superuserMfa !== "off" && cfg.superuserMfa !== "on") {
-    errors.push("SUPERUSER_MFA must be off or on (got " + JSON.stringify(cfg.superuserMfa) + ")")
+    errors.push(suEnv
+      ? "SUPERUSER_MFA must be off or on (got " + JSON.stringify(cfg.superuserMfa) + ")"
+      : "app_config.superuserMfa must be off or on (got " + JSON.stringify(appConfig.superuserMfa) + ")")
   }
   // No implicit default in production: the operator must say which one they
-  // want. `off` is a deliberate choice (IP allowlist + proxy only), not a
-  // fallthrough, and `on` must not be silently dropped by a typo elsewhere.
-  if (prod && !env("SUPERUSER_MFA", "")) {
-    errors.push("SUPERUSER_MFA must be set in production: off (IP allowlist only) or on (emailed code too)")
+  // want, in env or in the app's own config. `off` is a deliberate choice
+  // (IP allowlist + proxy only), not a fallthrough, and `on` must not be
+  // silently dropped by a typo elsewhere.
+  if (prod && !suEnv && !suConfig) {
+    errors.push("SUPERUSER_MFA must be set in production: off (IP allowlist only) or on (emailed code too)," +
+      " via the SUPERUSER_MFA env var or superuserMfa in app_config.js")
   }
   // Independent of AUTH_METHODS: that governs `users`; the superuser code is
   // PocketBase's own OTP on `_superusers`, configured separately in core_boot.

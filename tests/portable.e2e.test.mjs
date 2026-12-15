@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PB_BIN, REPO, SKIP_PORTABLE, freePort, sleep } from './harness.mjs'
+import { PB_BIN, REPO, SKIP_PORTABLE, configuredAppName, freePort, sleep } from './harness.mjs'
 
 const SKIP = SKIP_PORTABLE
 const temps = []
@@ -106,7 +106,10 @@ test('serves the app, SPA fallback, build id, config, JSON 404, security headers
   assert.ok(version.build)
   assert.ok(version.appVersion)
   assert.match(version.pocketbaseTarget, /^\d+\.\d+\.\d+$/)
-  assert.equal((await api('GET', '/api/app/config')).json.appName, 'PocketBase Base')
+  // The app's configured name (pb_hooks/app_config.js, shipped in the
+  // release; no APP_NAME is set here), not a hard-coded one: an app with
+  // its own name must pass this.
+  assert.equal((await api('GET', '/api/app/config')).json.appName, configuredAppName())
   const miss = await api('GET', '/api/does/not/exist')
   assert.equal(miss.status, 404)
   assert.equal(miss.json.message, 'API route not found.')

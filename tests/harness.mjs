@@ -10,6 +10,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createRequire } from 'node:module'
 import net from 'node:net'
 
 export const REPO = resolve(import.meta.dirname, '..')
@@ -32,6 +33,18 @@ export function freePort() {
   })
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * The app name this checkout is configured with: `appName` in pb_hooks/app_config.js
+ * ("App" when it declares none, mirroring core_config). Tests that boot the real
+ * app files (image, portable) assert against this rather than a hard-coded name,
+ * so an app with its own name passes them unchanged. An APP_NAME env var passed
+ * to the server would still win; those tests do not set one.
+ */
+export function configuredAppName() {
+  const cfg = createRequire(import.meta.url)(join(REPO, 'pb_hooks', 'app_config.js'))
+  return cfg.appName || 'App'
+}
 
 export async function startMailpit() {
   const smtp = await freePort()

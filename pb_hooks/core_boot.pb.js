@@ -8,8 +8,9 @@
 //   3. apply settings from env: app name/URL, sender, SMTP, rate limits,
 //      superuser IP allowlist, trusted proxy headers (only when set)
 //   4. apply auth config to `users`: password/OTP, MFA rule, token lifetime,
-//      new-location alert, mail templates; superuser MFA per SUPERUSER_MFA
-//      (default off). When an MFA requirement becomes stricter, sessions that
+//      new-location alert, mail templates; superuser MFA per the resolved
+//      SUPERUSER_MFA (env, else app_config.superuserMfa, else off). When an
+//      MFA requirement becomes stricter, sessions that
 //      did not pass it are ended (tokenKey rotated)
 //   5. bootstrap the first app admin, once (persistent marker in core_meta);
 //      never takes over an existing account unless BOOTSTRAP_RECOVERY=1
@@ -152,7 +153,8 @@ onBootstrap((e) => {
   users.authAlert.enabled = cfg.password
   // Each auth-refresh issues a new token of this lifetime, and the browser
   // refreshes before expiry while it is open (sliding session, useAuth.ts).
-  // AUTH_IDLE_MINUTES (frontend, default off) signs an idle browser out.
+  // The resolved idle sign-out (AUTH_IDLE_MINUTES env or app_config.idleMinutes;
+  // frontend, default off) signs an idle browser out.
   users.authToken.duration = cfg.sessionHours * 3600
 
   const link = lib.appLink
@@ -174,7 +176,7 @@ onBootstrap((e) => {
   app.save(users)
 
   // Superusers: same token lifetime; the emailed second factor is opt-in
-  // (SUPERUSER_MFA=on). Explicit off: a database that booted with it on
+  // (resolved on). Explicit off: a database that booted with it on
   // converges back without a manual dashboard edit.
   const supers = app.findCollectionByNameOrId("_superusers")
   supers.unmarshalJSON(supers.marshalJSON())
