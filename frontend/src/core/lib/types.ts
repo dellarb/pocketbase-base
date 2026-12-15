@@ -17,8 +17,12 @@ export interface ServerConfig {
   authMethods: Array<'password' | 'otp'>
   /** Lowest first; the last entry is always "admin". */
   roles: RoleDef[]
+  /** Token lifetime (AUTH_SESSION_HOURS); the browser renews before it runs out. */
+  sessionHours: number
   /** Sign the browser out after this many idle minutes; 0 = never. */
   idleMinutes: number
+  /** URL prefix of this shell (app_config.basePath), e.g. "/admin"; "" = site root. */
+  basePath: string
 }
 
 /** The signed-in person. */
@@ -79,9 +83,24 @@ export interface AppRoute {
   minRole?: Role
 }
 
+/** Wording of the main sign-in screen. Every field is optional. */
+export interface SignInText {
+  /** Heading. Default "Sign in". */
+  title?: string
+  /** Line under the heading. Default none. */
+  lead?: string
+  /**
+   * Shown under the form. Default: the invitation-only line. A string, a
+   * component (for links or a notice), or null for nothing.
+   */
+  note?: string | ComponentType | null
+}
+
 export interface AppDefinition {
   /** Short line under the app name on the sign-in screen and sidebar. */
   tagline: string
+  /** Optional sign-in screen wording. */
+  signIn?: SignInText
   /** Logo URL, normally under /brand/ (frontend/public/brand/). */
   logo: string
   /** Rendered at "/". */

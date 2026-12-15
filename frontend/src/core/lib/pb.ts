@@ -1,4 +1,13 @@
-import PocketBase, { type RecordModel } from 'pocketbase'
+import PocketBase, { getTokenPayload, type RecordModel, type SendOptions } from 'pocketbase'
+import {
+  authorizationFrom,
+  isAuthAttemptUrl,
+  isAuthRejection,
+  isExpiredSession,
+  isStillCurrentSession,
+  shouldInvalidateSession,
+  SESSION_ENDED_NOTICE,
+} from './authGuard'
 
 /**
  * The PocketBase client. CORE FILE.
@@ -12,6 +21,70 @@ export const pb = new PocketBase(import.meta.env.VITE_PB_URL ?? '/')
 // Don't cancel overlapping identical requests (StrictMode double-invokes effects).
 pb.autoCancellation(false)
 
+// Session invalidation is centralised here, not the SDK default (which clears
+// on any 401, notice-less and even when a newer session has replaced the
+// token the request was sent with): afterSend reports a 401 to
+// invalidateSession, which acts only if that token is still current.
+pb.autoClearAuthStore(false)
+pb.afterSend = (response: Response, data: unknown, options?: SendOptions) => {
+  if (isAuthRejection(response.status) && !isAuthAttemptUrl(response.url)) {
+    invalidateSession(authorizationFrom(options?.headers))
+  }
+  return data
+}
+
+const NOTICE_KEY = 'pbb.authNotice'
+
+/** Leave a message for the sign-in screen (survives the sign-out that follows). */
+export function leaveSignInNotice(text: string) {
+  try {
+    sessionStorage.setItem(NOTICE_KEY, text)
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+}
+
+/** Read and forget the sign-in notice. */
+export function takeSignInNotice(): string | null {
+  try {
+    const text = sessionStorage.getItem(NOTICE_KEY)
+    sessionStorage.removeItem(NOTICE_KEY)
+    return text
+  } catch {
+    return null
+  }
+}
+
+/**
+ * End the session `sentToken` belongs to — but only if it is still the
+ * current one. A late failure for a previous account's token must not clear
+ * whoever signed in since. Leaves the session-ended notice first, so the
+ * sign-in screen can show it when the clear lands.
+ */
+export function invalidateSession(sentToken: string | null | undefined): boolean {
+  if (!isStillCurrentSession(sentToken, pb.authStore.token)) return false
+  leaveSignInNotice(SESSION_ENDED_NOTICE)
+  pb.authStore.clear()
+  return true
+}
+
+/** invalidateSession, for a failed request: only a 401 ends a session. */
+export function invalidateSessionOn401(status: number, sentToken: string | null | undefined): boolean {
+  return shouldInvalidateSession(status, sentToken, pb.authStore.token) ? invalidateSession(sentToken) : false
+}
+
+/**
+ * End the session if its token is present but past expiry. Expiry itself
+ * fires no auth-store change, so without this an idle tab keeps rendering
+ * the signed-in shell from stale state.
+ */
+export function expireSessionIfNeeded(): boolean {
+  if (!isExpiredSession(pb.authStore.token, pb.authStore.isValid)) return false
+  leaveSignInNotice(SESSION_ENDED_NOTICE)
+  pb.authStore.clear()
+  return true
+}
+
 /** The authenticated `users` record. The auth record *is* the profile. */
 export interface AuthUser extends RecordModel {
   email: string
@@ -23,6 +96,16 @@ export interface AuthUser extends RecordModel {
   verified: boolean
   created: string
   updated: string
+}
+
+/**
+ * When the stored token expires (ms since epoch), or 0 if it carries no
+ * `exp`. Client-side decode for refresh scheduling only: the payload is
+ * unverified here, and the server enforces the real expiry on every request.
+ */
+export function tokenExpiryMs(): number {
+  const payload = getTokenPayload(pb.authStore.token) as { exp?: number }
+  return payload.exp ? payload.exp * 1000 : 0
 }
 
 /** The current session's user, or null. */
@@ -51,7 +134,8 @@ export async function getApi<T>(path: string): Promise<T> {
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (pb.authStore.token) headers.Authorization = pb.authStore.token
+  const sentToken = pb.authStore.token || null
+  if (sentToken) headers.Authorization = sentToken
   const response = await fetch(baseUrl() + path, { ...init, headers })
   const text = await response.text()
   let payload: unknown = null
@@ -61,6 +145,9 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     // non-JSON error page
   }
   if (!response.ok) {
+    // A 401 for the exact token we sent ends the session (centralised in
+    // invalidateSessionOn401); every other status is the caller's to show.
+    invalidateSessionOn401(response.status, sentToken)
     const p = payload as { message?: string; error?: string } | null
     throw new ApiError(response.status, p?.error ?? p?.message ?? `Request failed (${response.status})`)
   }

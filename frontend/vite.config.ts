@@ -1,9 +1,48 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// Node APIs without @types/node (which would leak Node globals into app code).
+interface Fs {
+  readdirSync(path: string, opts: { withFileTypes: true }): Array<{ name: string; isDirectory(): boolean }>
+  existsSync(path: string): boolean
+}
+const proc = (globalThis as { process?: { env: Record<string, string | undefined>; getBuiltinModule(id: string): unknown } }).process
+const env = proc?.env ?? {}
+const fs = proc?.getBuiltinModule('node:fs') as Fs
+
 // The dev PocketBase (../dev-app, see dev-app.example/). Override with PB_DEV_URL.
-const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}
 const pb = env.PB_DEV_URL ?? 'http://127.0.0.1:8095'
+
+/**
+ * HTML entry points: index.html, plus <dir>/index.html for any top-level
+ * folder that has one (e.g. admin/index.html when app_config.basePath is
+ * "/admin" and the root serves another app). Apps add a page by adding the
+ * file; this config does not change.
+ */
+const root = new URL('.', import.meta.url).pathname
+const SKIP = new Set(['node_modules', 'dist', 'public', 'src'])
+const pages = fs
+  .readdirSync(root, { withFileTypes: true })
+  .filter((d) => d.isDirectory() && !SKIP.has(d.name) && !d.name.startsWith('.') && fs.existsSync(`${root}${d.name}/index.html`))
+  .map((d) => d.name)
+const input = Object.fromEntries([['main', `${root}index.html`], ...pages.map((p) => [p, `${root}${p}/index.html`])])
+
+/** Dev only: deep links under /<page>/ get that page, as core_routes.pb.js does in production. */
+function pageFallback(): Plugin {
+  return {
+    name: 'page-fallback',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req: { url?: string }, _res: unknown, next: () => void) => {
+        const url = req.url ?? ''
+        const path = url.split('?')[0]
+        const page = pages.find((p) => path.startsWith(`/${p}/`))
+        if (page && !/\.[a-z0-9]+$/i.test(path)) req.url = `/${page}/index.html${url.slice(path.length)}`
+        next()
+      })
+    },
+  }
+}
 
 /**
  * A unique ID for this build, and a `/version.json` that reports it.
@@ -29,7 +68,7 @@ function buildVersionFile(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), buildVersionFile()],
+  plugins: [react(), buildVersionFile(), pageFallback()],
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   server: {
     host: '0.0.0.0', // reachable on the LAN
@@ -44,5 +83,6 @@ export default defineConfig({
   build: {
     outDir: 'dist', // baked into the image as /pb_public
     emptyOutDir: true,
+    rollupOptions: { input },
   },
 })

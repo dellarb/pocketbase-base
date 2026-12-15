@@ -7,6 +7,7 @@ import { usePills } from '../lib/usePills'
 import { useSession } from '../lib/session'
 import { useVersionCheck } from '../lib/useVersionCheck'
 import { consumeRefreshNotice } from '../lib/version'
+import { ErrorBoundary } from '../ui/ErrorBoundary'
 import { Icon } from '../ui/Icon'
 import { Chip } from '../ui/Parts'
 import { PillRegion } from '../ui/Pill'
@@ -80,7 +81,10 @@ export function Shell() {
         </div>
 
         <main id="main" ref={mainRef} tabIndex={-1} className="page">
-          <Outlet />
+          {/* A page that throws keeps the shell; navigating away clears it. */}
+          <ErrorBoundary key={pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
 

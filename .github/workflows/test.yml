@@ -1,5 +1,6 @@
 # CORE FILE (pocketbase-base). Typecheck the frontend, build the image, and run
-# every test (core e2e, image smoke, app tests) against real containers.
+# every test (core e2e, upgrade, downstream, frontend guards, image smoke, app
+# tests) against real containers.
 name: test
 
 on:
@@ -16,6 +17,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tests/core.upgrade.test.mjs boots the previous release's core
       - uses: actions/setup-node@v4
         with:
           node-version: 24

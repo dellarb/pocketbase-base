@@ -16,7 +16,7 @@
 # literal in docker-compose.yml, because Compose cannot interpolate ${...} from
 # an env_file. This script reads the published port back from Compose.
 #
-# Email is real (no mail catcher): SMTP_* in app.env must reach a working relay.
+# Email is real (no mail catcher): configure a relay in /_/ (or SMTP_* in app.env).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

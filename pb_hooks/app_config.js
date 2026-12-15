@@ -8,8 +8,9 @@
 //
 // Order is lowest to highest. The top entry MUST be "admin": core account
 // administration is hard-wired to it. Renaming or inserting lower levels is
-// fine; existing API rules that name a role are snapshots, so when you change
-// the ladder, add a migration that re-applies any rule built with ruleAtLeast().
+// fine: rules built with roles.ruleAtLeast() are re-synced to the ladder on
+// every boot. Removing a role that users hold, or that such a rule names as
+// its minimum, stops the boot with an explanation.
 //
 // This is a plain module (not *.pb.js): PocketBase does not run it, the core
 // requires it. Keep it data-only.
@@ -24,6 +25,15 @@ module.exports = {
 
   /** Role given to an invited account when the admin does not pick one. */
   defaultRole: "user",
+
+  /**
+   * Optional URL prefix for the signed-in shell, e.g. "/admin" when the app
+   * serves something else (a public site, an applicant app) at "/". Emailed
+   * auth links, invite links, the SPA fallback and the router follow it. To
+   * give the shell its own page, add frontend/admin/index.html (a copy of
+   * frontend/index.html); otherwise the root page is served there too.
+   */
+  basePath: "",
 
   /**
    * Optional: replace the core Content-Security-Policy (core_routes.pb.js) when

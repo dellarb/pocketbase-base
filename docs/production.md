@@ -33,20 +33,22 @@ Set **`APP_ENV=production`**. Boot then refuses to start unless:
 | Setting | Production rule |
 |---|---|
 | `PB_PUBLIC_URL` | `https://` origin |
-| `PB_ENCRYPTION_KEY` | set, 32 characters |
-| SMTP | configured in `/_/` (Settings > Mail settings + sender), or via `SMTP_*` + `SMTP_SENDER_ADDRESS` as a fallback; `SMTP_REQUIRED=0` refused |
+| Settings encryption | a 32-character key in the variable PocketBase's `--encryptionEnv` names (the image: `PB_ENCRYPTION_KEY`) |
 | `RATE_LIMITS` | not `off` |
-| `SUPERUSER_IPS` | set: the admin network/VPN that may use the superuser API |
+| `SUPERUSER_IPS` | set: the admin network/VPN that may use the superuser API, or `any` when the proxy/platform in front blocks it |
 | `SUPERUSER_MFA` | stated explicitly: `off` (default everywhere; password + allowlist) or `on` (emailed code too) |
 | `DEV_SUPERUSER_SYNC` | not `1` (the entrypoint refuses it before PocketBase starts) |
 
 It does **not** add a second factor to superusers by itself: say which you want.
+Mail is not a boot condition (a fresh instance must start so `/_/` can be used
+to configure it; boot warns until then, and `SMTP_REQUIRED=1` makes it an
+error). Configure it before inviting anyone: invites, codes and resets need it.
 
 Also choose:
 
 - `AUTH_METHODS` and `AUTH_MFA`: MFA is the operator's call per app; `all` for
   anything sensitive, at least `admin`. Boot logs a warning when it is `off`.
-- `AUTH_SESSION_HOURS` (default 8) and `AUTH_IDLE_MINUTES` (default 30): see
+- `AUTH_SESSION_HOURS` (default 8) and `AUTH_IDLE_MINUTES` (default 0 = off): see
   [Sessions](#sessions).
 - `TRUSTED_PROXY_HEADERS`: see [Reverse proxy](#reverse-proxy).
 - First boot only: `BOOTSTRAP_ADMIN_*`, then remove them.
@@ -56,7 +58,7 @@ Compose cannot interpolate `${...}` from `env_file`, so a value placed in
 `app.env` would be silently ignored. Only `PUID`/`PGID` still interpolate, from
 the shell or a `.env` (`${PUID:-1000}` defaults are fine).
 
-**What the encryption key does not cover.** `PB_ENCRYPTION_KEY` encrypts
+**What the encryption key does not cover.** The settings key encrypts
 PocketBase's stored settings (SMTP password, S3 keys) only. The database,
 uploaded files and backups are plain files: protect them with disk encryption,
 host access control and encrypted, access-controlled backup storage.
@@ -86,7 +88,8 @@ Restricting `/_/` at the proxy as well (below) is still worthwhile, and with
 
 Configure SMTP in the dashboard: `/_/` > Settings > Mail settings, plus the
 sender address in Application settings. It is stored in the database, encrypted
-with `PB_ENCRYPTION_KEY`, and backed up with it.
+with the settings key, and backed up with it. The host must allow outbound
+connections to the relay.
 
 The `SMTP_*` env vars are a **fallback that wins when set**: fill them only to
 bootstrap a fresh instance or when the dashboard is broken, and remove them
@@ -97,16 +100,20 @@ settings are used and never overwritten on restart.
 
 The frontend keeps the PocketBase token in `localStorage` (the SDK default).
 
-- **Lifetime**: `AUTH_SESSION_HOURS`. Every auth-refresh issues a new token of
-  that length, so an active user stays signed in; a copied token dies within
-  that time unless the account is changed (below).
-- **Idle sign-out**: the browser signs out after `AUTH_IDLE_MINUTES` without
-  activity, across all tabs, including when a closed browser is reopened.
+- **Lifetime (sliding)**: `AUTH_SESSION_HOURS`. While the app is open it renews
+  the token before it runs out, so people in regular use stay signed in; a
+  browser closed or asleep for longer than that signs in again. A copied token
+  dies within that time unless it is itself refreshed or the account is changed
+  (below).
+- **Idle sign-out** (off by default): with `AUTH_IDLE_MINUTES` set, an open
+  browser signs out after that many minutes without activity, across all tabs,
+  including when a closed browser is reopened. Use it on shared machines.
 - **Server-side cut-off**: suspending, deleting or changing the role of an
   account rotates its token key, so every token it holds, anywhere, stops
   working at once (and open realtime subscriptions stop receiving). Changing
-  a password does the same. Signing out in the browser only forgets the token
-  on that device.
+  a password does the same, and so does making MFA stricter (`AUTH_MFA`,
+  `SUPERUSER_MFA`) for the accounts it now covers. Signing out in the browser
+  only forgets the token on that device.
 - **Content-Security-Policy**: every non-dashboard response carries a strict
   CSP (`script-src 'self'`, `frame-ancestors 'none'`) plus `nosniff`,
   `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`, so injected or
@@ -125,6 +132,8 @@ link is built from it.
   Without it, rate limits and `SUPERUSER_IPS` see the proxy's IP for everyone.
   The base trusts the **rightmost** address, the one your proxy appended, so a
   client cannot forge it — as long as nothing reaches PocketBase except the proxy.
+  Unset leaves PocketBase's stored setting untouched (for hosts that manage it);
+  `none` clears it.
 - Restrict `/_/` to an admin network or VPN too, or do not expose it at all and
   use an SSH tunnel.
 
@@ -144,8 +153,9 @@ app.example.com {
 
 ## Backup
 
-Everything is in `data/`. **Back up `app.env` too**: without `PB_ENCRYPTION_KEY`
-the stored settings (the dashboard's SMTP password) cannot be decrypted.
+Everything is in `data/`. **Back up `app.env` too**: without the settings key
+(`PB_ENCRYPTION_KEY`) the stored settings (the dashboard's SMTP password) cannot
+be decrypted.
 Backups hold every record in plain form: store them encrypted and access-controlled.
 
 **Option A: consistent file copy (simplest).**
@@ -177,9 +187,17 @@ tar xzf backup-YYYYMMDD-HHMMSS.tgz         # recreates ./data (Option A)
 docker compose up -d
 ```
 
-Then check the boot summary in the logs, sign in as an admin, and open
+Then check the boot summary in the logs (it starts with the base release,
+`pocketbase-base 0.1.0:`), sign in as an admin, and open
 Accounts. Restore into the **same image version** that took the backup (or
 newer; migrations bring it forward, never back).
+
+## Upgrading
+
+Back up first. Merge the base release into the app (docs/pocketbase-base.md
+§10), run the tests, build, deploy. Migrations run on start; nothing is
+applied twice. If the release makes MFA apply to more accounts, those accounts
+sign in again once.
 
 ## Restore drill (do it once per app)
 

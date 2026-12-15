@@ -1,0 +1,23 @@
+# SHARED FILE (pocketbase-base). Weekly dependency bumps: digest pins in the
+# Dockerfile, lockfile deps and Actions. Review each PR, back up, then merge.
+# The PocketBase image is pinned through ARGs that must equal pocketbase.version
+# (a test checks), so it is bumped deliberately by hand, never by Dependabot.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

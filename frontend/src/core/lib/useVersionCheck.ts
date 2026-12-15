@@ -21,14 +21,15 @@ import { alreadyReloadedFor, CURRENT_BUILD, deployedBuild, markReloadFor } from 
  * does not leave the superseded build in the back-button history.
  */
 export function useVersionCheck(): void {
-  const { pathname, search, hash } = useLocation()
+  const { pathname, search, hash } = useLocation() // router-relative: only used as effect deps
 
   useEffect(() => {
     // Do not pull the page out from under a save or an unsaved form.
     if (isMutating() || isFormDirty()) return
 
     let active = true
-    const target = `${pathname}${search}${hash}`
+    // Real browser URL (includes any basePath), not the router-relative one.
+    const target = `${window.location.pathname}${window.location.search}${window.location.hash}`
     void deployedBuild().then((deployed) => {
       if (!active || !deployed) return
       if (deployed === CURRENT_BUILD) return

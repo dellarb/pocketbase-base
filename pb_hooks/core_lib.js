@@ -35,6 +35,16 @@ function publicBase() {
   return String($os.getenv("PB_PUBLIC_URL") || "").replace(/\/$/, "")
 }
 
+/**
+ * An absolute link into the core shell: PB_PUBLIC_URL + app_config.basePath +
+ * "/" + `hash` (e.g. "#/auth/reset/<token>"). Auth links are hash routes, so
+ * they reach the app whatever the server does with the path.
+ */
+function appLink(hash) {
+  const roles = require(`${__hooks}/core_roles.js`)
+  return module.exports.publicBase() + roles.basePath() + "/" + (hash || "")
+}
+
 function normaliseEmail(email) {
   return String(email || "").trim().toLowerCase()
 }
@@ -63,11 +73,15 @@ function liveUser(app, userId) {
   return user.getString("deleted_at") ? null : user
 }
 
-/** Throw unless some other live admin exists. Call inside the transaction. */
+/**
+ * Throw unless some other usable admin exists. Call inside the transaction.
+ * An invitation that was never accepted (unverified) does not count: its link
+ * may have expired, and nobody can sign in to it.
+ */
 function requireAnotherAdmin(app, userId) {
   const others = app.findRecordsByFilter(
     "users",
-    "role = 'admin' && suspended = false && deleted_at = '' && id != {:id}",
+    "role = 'admin' && suspended = false && deleted_at = '' && verified = true && id != {:id}",
     "", 1, 0, { id: userId },
   )
   if (others.length === 0) throw new HttpError(409, "that is the last active admin")
@@ -87,14 +101,17 @@ function HttpError(status, message) {
   return err
 }
 
-/** Read a core_meta value, or null. */
+/** Read a core_meta value (parsed JSON), or null. */
 function getMeta(app, key) {
+  let rec
   try {
-    const rec = app.findFirstRecordByFilter("core_meta", "key = {:key}", { key: key })
-    return rec.get("value")
+    rec = app.findFirstRecordByFilter("core_meta", "key = {:key}", { key: key })
   } catch {
     return null
   }
+  // A json field reads back as raw bytes in the JSVM; parse its text.
+  const raw = rec.getString("value")
+  return raw ? JSON.parse(raw) : null
 }
 
 /** Write a core_meta value (insert or update). */
@@ -135,8 +152,8 @@ function sendInvite(app, user) {
   const lib = module.exports
   const passwordAuth = app.findCollectionByNameOrId("users").passwordAuth.enabled
   const url = passwordAuth
-    ? lib.publicBase() + "/#/auth/reset/" + user.newPasswordResetToken()
-    : lib.publicBase() + "/"
+    ? lib.appLink("#/auth/reset/" + user.newPasswordResetToken())
+    : lib.appLink("")
   const name = app.settings().meta.appName
   const action = passwordAuth ? "Set your password" : "Sign in"
   let mailed = false
@@ -158,6 +175,7 @@ module.exports = {
   audit,
   bodyOf,
   publicBase,
+  appLink,
   normaliseEmail,
   isEmail,
   findByEmail,

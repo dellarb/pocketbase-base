@@ -6,23 +6,30 @@
 //
 //   APP_ENV                  required: production | development
 //   PB_PUBLIC_URL            required, http(s) origin the browser uses (https in production)
-//   PB_ENCRYPTION_KEY        32 chars; encrypts stored settings (required in production)
+//   (settings encryption)    the variable named by PocketBase's --encryptionEnv flag, 32 chars
+//                            (the Docker image passes --encryptionEnv=PB_ENCRYPTION_KEY; a
+//                            host may name its own). Required in production
 //   APP_NAME                 optional, overrides app_config.appName
 //   AUTH_METHODS             password,otp (default "password"); "otp" = magic link + code
 //   AUTH_MFA                 off | all | <role>  (default off); needs password AND otp
-//   AUTH_SESSION_HOURS       token lifetime, 1-720 (default 8); each refresh starts a new one
-//   AUTH_IDLE_MINUTES        browser signs out after this much inactivity, 0 = never (default 30)
+//   AUTH_SESSION_HOURS       token lifetime, 1-720 (default 8). The browser renews the token
+//                            while it is open (sliding), so this is how long an UNUSED
+//                            session survives
+//   AUTH_IDLE_MINUTES        browser signs out after this much inactivity, 0 = never (default 0)
 //   SMTP_HOST/PORT/USERNAME/PASSWORD/TLS     optional; OVERRIDES the SMTP settings saved in
 //                            /_/. Configure mail in the dashboard; use these as a fallback
 //                            for a fresh database or a broken dashboard
 //   SMTP_SENDER_ADDRESS/SENDER_NAME          sender for every mail (same: overrides /_/)
-//   SMTP_REQUIRED            1 (default) | 0 — 0 allows booting without SMTP (dev/tests,
-//                            password-only); refused in production or with otp
+//   SMTP_REQUIRED            0 (default) | 1 — 1 refuses to boot until a relay is configured.
+//                            Default: boot and warn, so /_/ stays reachable to set mail up
 //   RATE_LIMITS              on (default) | off (refused in production)
-//   SUPERUSER_IPS            IPs/CIDRs allowed to use superuser APIs (required in production)
+//   SUPERUSER_IPS            IPs/CIDRs allowed to use superuser APIs, or "any" (required in
+//                            production; "any" = a proxy/platform in front restricts it)
 //   SUPERUSER_MFA            off (default) | on — emailed code as a second superuser factor.
 //                            Must be set explicitly in production (no implicit default)
-//   TRUSTED_PROXY_HEADERS    e.g. X-Forwarded-For: client-IP header set by your proxy
+//   TRUSTED_PROXY_HEADERS    e.g. X-Forwarded-For: client-IP header set by your proxy.
+//                            Unset = leave the stored setting alone (a host may manage it);
+//                            "none" = clear it
 //   BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD   first app admin, once only
 //   BOOTSTRAP_RECOVERY       1 lets the bootstrap take over an existing account
 //   DEV_SUPERUSER_SYNC       read only to refuse it in production (see docker/entrypoint.sh)
@@ -47,7 +54,11 @@ function intIn(errors, name, fallback, min, max) {
 
 const IP = /^(\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?|[0-9a-fA-F:]*:[0-9a-fA-F:.]*(\/\d{1,3})?)$/
 
-function read() {
+/**
+ * `app` is optional (only for the settings-encryption check); it defaults to
+ * the global $app.
+ */
+function read(app) {
   const errors = []
   const cfg = {}
 
@@ -72,10 +83,18 @@ function read() {
     errors.push("PB_PUBLIC_URL must be https in production")
   }
 
-  const key = env("PB_ENCRYPTION_KEY", "")
+  // Settings are encrypted only when PocketBase was started with
+  // --encryptionEnv=<VAR> and <VAR> holds a key. Ask PocketBase which variable
+  // it uses rather than assuming one: a host may manage its own key, and a
+  // PB_ENCRYPTION_KEY without the flag encrypts nothing.
+  const encEnv = String((app || $app).encryptionEnv() || "")
+  const key = encEnv ? env(encEnv, "") : ""
   cfg.encrypted = !!key
-  if (key && key.length !== 32) errors.push("PB_ENCRYPTION_KEY must be exactly 32 characters")
-  if (prod && !key) errors.push("PB_ENCRYPTION_KEY is required in production")
+  if (key && key.length !== 32) errors.push(encEnv + " (settings encryption key) must be exactly 32 characters")
+  if (prod && !key) {
+    errors.push("settings encryption is required in production: start PocketBase with --encryptionEnv=<VAR> and a" +
+      " 32-character key in <VAR> (the Docker image uses PB_ENCRYPTION_KEY)")
+  }
 
   cfg.appName = env("APP_NAME", roles.appName() || "App")
 
@@ -96,7 +115,14 @@ function read() {
   }
 
   cfg.sessionHours = intIn(errors, "AUTH_SESSION_HOURS", 8, 1, 720)
-  cfg.idleMinutes = intIn(errors, "AUTH_IDLE_MINUTES", 30, 0, 1440)
+  cfg.idleMinutes = intIn(errors, "AUTH_IDLE_MINUTES", 0, 0, 1440)
+
+  try {
+    cfg.basePath = roles.basePath()
+  } catch (err) {
+    errors.push(String(err.message || err))
+    cfg.basePath = ""
+  }
 
   cfg.smtp = {
     host: env("SMTP_HOST", ""),
@@ -115,9 +141,9 @@ function read() {
   if (cfg.smtp.host && !/^[^\s@]+@[^\s@]+$/.test(cfg.senderAddress)) {
     errors.push("SMTP_SENDER_ADDRESS is required when SMTP_HOST is set")
   }
-  cfg.smtpRequired = env("SMTP_REQUIRED", "1") !== "0"
-  if (!cfg.smtpRequired && prod) errors.push("SMTP_REQUIRED=0 is not allowed in production")
-  if (!cfg.smtpRequired && cfg.otp) errors.push("SMTP_REQUIRED=0 cannot be used with AUTH_METHODS=otp: codes could not be delivered")
+  cfg.smtpRequired = env("SMTP_REQUIRED", "0")
+  if (cfg.smtpRequired !== "0" && cfg.smtpRequired !== "1") errors.push("SMTP_REQUIRED must be 0 or 1")
+  cfg.smtpRequired = cfg.smtpRequired === "1"
 
   cfg.superuserMfa = env("SUPERUSER_MFA", "off")
   if (cfg.superuserMfa !== "off" && cfg.superuserMfa !== "on") {
@@ -129,9 +155,8 @@ function read() {
   if (prod && !env("SUPERUSER_MFA", "")) {
     errors.push("SUPERUSER_MFA must be set in production: off (IP allowlist only) or on (emailed code too)")
   }
-  if (cfg.superuserMfa === "on" && !(cfg.password && cfg.otp)) {
-    errors.push("SUPERUSER_MFA=on needs both factors: set AUTH_METHODS=password,otp")
-  }
+  // Independent of AUTH_METHODS: that governs `users`; the superuser code is
+  // PocketBase's own OTP on `_superusers`, configured separately in core_boot.
   // Whether mail can actually be sent (env or stored /_/) is checked in
   // core_boot, where the saved settings are readable.
 
@@ -139,15 +164,24 @@ function read() {
   if (cfg.rateLimits !== "on" && cfg.rateLimits !== "off") errors.push("RATE_LIMITS must be on or off")
   if (prod && cfg.rateLimits === "off") errors.push("RATE_LIMITS=off is not allowed in production")
 
-  cfg.superuserIPs = list("SUPERUSER_IPS")
+  // "any" is an explicit choice (a proxy or hosting platform in front already
+  // restricts /_/ and the superuser API); empty is only allowed in development.
+  const ips = list("SUPERUSER_IPS")
+  cfg.superuserIPsAny = ips.length === 1 && ips[0] === "any"
+  cfg.superuserIPs = cfg.superuserIPsAny ? [] : ips
   for (const ip of cfg.superuserIPs) {
-    if (!IP.test(ip)) errors.push("SUPERUSER_IPS: not an IP or CIDR: " + JSON.stringify(ip))
+    if (!IP.test(ip)) errors.push("SUPERUSER_IPS: not an IP or CIDR (or \"any\"): " + JSON.stringify(ip))
   }
-  if (prod && cfg.superuserIPs.length === 0) {
-    errors.push("SUPERUSER_IPS is required in production (the IPs/CIDRs allowed to use the superuser API and /_/)")
+  if (prod && cfg.superuserIPs.length === 0 && !cfg.superuserIPsAny) {
+    errors.push("SUPERUSER_IPS is required in production: the IPs/CIDRs allowed to use the superuser API and /_/," +
+      " or \"any\" when a proxy/platform in front restricts them")
   }
 
-  cfg.proxyHeaders = list("TRUSTED_PROXY_HEADERS")
+  // Unset: leave the stored trusted-proxy setting alone (a hosting platform may
+  // own it). "none": clear it. Otherwise: exactly these headers.
+  const proxy = list("TRUSTED_PROXY_HEADERS")
+  cfg.proxyHeadersSet = proxy.length > 0
+  cfg.proxyHeaders = proxy.length === 1 && proxy[0] === "none" ? [] : proxy
   for (const h of cfg.proxyHeaders) {
     if (!/^[A-Za-z0-9-]+$/.test(h)) errors.push("TRUSTED_PROXY_HEADERS: not a header name: " + JSON.stringify(h))
   }
@@ -174,7 +208,9 @@ function publicView(cfg) {
     appName: cfg.appName,
     authMethods: cfg.authMethods,
     roles: cfg.roles,
+    sessionHours: cfg.sessionHours,
     idleMinutes: cfg.idleMinutes,
+    basePath: cfg.basePath,
   }
 }
 

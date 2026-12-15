@@ -2,9 +2,14 @@
 
 <!-- SHARED FILE: apps replace the intro with their own, and keep the base sections. -->
 
-A lean starter for PocketBase apps: **invite-only users, password + magic-link
-sign-in, optional email-code MFA, a role ladder, an admin accounts page and an
-audit trail**, in one container (PocketBase + React/Vite/TypeScript; version in `pocketbase.version`). It also runs on a bare stock PocketBase binary.
+A lean, maintained foundation for PocketBase apps: **invite-only users,
+password + magic-link sign-in, optional email-code MFA, sliding sessions, a role
+ladder, an admin accounts page and an audit trail**, in one container
+(PocketBase + React/Vite/TypeScript; version in `pocketbase.version`). It also
+runs on a bare stock PocketBase binary. Apps are built on it and merge its
+tagged releases (release in `pb_hooks/core_version.js`).
+
+- Rules for people and agents working here or in an app: [AGENTS.md](AGENTS.md)
 
 - How it works and the rules that keep apps mergeable: [docs/pocketbase-base.md](docs/pocketbase-base.md)
 - Deploy, proxy, backup and restore: [docs/production.md](docs/production.md)
@@ -48,7 +53,7 @@ can open.
 
 | Task | Command |
 |---|---|
-| All tests (core e2e, image smoke, app tests) | `node --test tests/*.test.mjs` (needs Docker; build the image first for the image test) |
+| All tests (core e2e, upgrade, downstream, frontend guards, image smoke, app tests) | `node --test tests/*.test.mjs` (needs Docker; build the image first for the image test) |
 | Type-check / build frontend | `cd frontend && npm run typecheck && npm run build` |
 | Portable release (hooks, migrations, built frontend) | `scripts/package.sh` |
 | Stock-binary test, no Docker | `PB_BIN=$(scripts/fetch-pocketbase.sh) node --test tests/portable.e2e.test.mjs` |
@@ -59,16 +64,17 @@ can open.
 ## Starting a new app
 
 See [docs/pocketbase-base.md §9](docs/pocketbase-base.md#9-creating-a-new-app). In short:
-clone, keep this repo as the `base` remote, edit only app-owned files
-(`pb_hooks/app_config.js`, `pb_hooks/app_*`, migrations from `1710000000`,
+clone a release tag, keep this repo as the `base` remote, edit only app-owned
+files (`pb_hooks/app_config.js`, `pb_hooks/app_*`, migrations from `1710000000`,
 `frontend/src/app.config.ts`, `frontend/src/app/`, `frontend/public/brand/`,
-`tests/app.*`), and merge `base/main` later.
+`tests/app.*`), and adopt later releases with `git fetch base --tags && git merge vX.Y.Z`
+([§10](docs/pocketbase-base.md#10-the-upstream-contract)).
 
 ## API (core)
 
 | Route | Access |
 |---|---|
-| `GET /api/app/config` | public: app name, sign-in methods, role ladder |
+| `GET /api/app/config` | public: app name, sign-in methods, role ladder, session hours, idle minutes, base path |
 | `GET /api/app/admin/accounts[?deleted=1]` | admin |
 | `POST /api/app/admin/{invite,resend-invite,set-role,suspend,restore,delete,purge}` | admin |
 | `/api/collections/*` | PocketBase REST, governed by API rules |

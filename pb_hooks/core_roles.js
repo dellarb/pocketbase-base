@@ -8,6 +8,10 @@
 //   roles.requireRole(e, "user")              -> user, or null after writing 401/403
 //   roles.ruleAtLeast("user")                 -> API rule snippet (string)
 //
+// Rules built with ruleAtLeast() are re-synced to the ladder on every boot
+// (syncRules, called by core_boot.pb.js), so inserting, renaming or reordering
+// roles never leaves a collection rule granting a stale set of roles.
+//
 // A user only counts as holding a role while the account is live: suspended or
 // tombstoned accounts hold nothing, whatever their `role` field says.
 
@@ -103,6 +107,69 @@ function recordFilterAtLeast(minRole) {
 const RULE_LIVE =
   '(@request.auth.collectionName = "users" && @request.auth.suspended = false && @request.auth.deleted_at = "")'
 
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+const ROLE_EQ = '@request\\.auth\\.role = "([a-z][a-z0-9_]*)"'
+
+/**
+ * Re-apply every ruleAtLeast() snapshot in every collection rule to the
+ * current ladder. A snapshot lists its roles lowest first, so its first role is
+ * the intended minimum: "at least staff" stays "at least staff" when a role is
+ * inserted above it (which the snapshot would otherwise exclude) or when roles
+ * are reordered (which could otherwise grant a role now below the minimum).
+ * Returns { changed: ["coll.rule", ...], errors: [...] }; a snapshot whose
+ * minimum role no longer exists is an error (the app must re-apply that rule).
+ */
+function syncRules(app) {
+  const snapshot = new RegExp(escapeRe("(" + RULE_LIVE + " && (") +
+    "(" + ROLE_EQ + "(?: \\|\\| " + ROLE_EQ.replace("(", "(?:") + ")*)" + escapeRe("))"), "g")
+  const changed = []
+  const errors = []
+  const props = ["listRule", "viewRule", "createRule", "updateRule", "deleteRule", "authRule", "manageRule"]
+  for (const coll of app.findAllCollections()) {
+    let dirty = false
+    for (const prop of props) {
+      // JSVM hands nullable rules over as wrapped values: null = superusers only.
+      const raw = coll[prop]
+      if (raw === null || raw === undefined) continue
+      const rule = String(raw)
+      if (rule.indexOf("@request.auth.role") === -1) continue
+      const next = rule.replace(snapshot, (whole, _list, first) => {
+        if (!isKnown(first)) {
+          errors.push(coll.name + "." + prop + ' grants "at least ' + first + '", a role no longer in app_config.js;' +
+            " re-apply that rule in a migration")
+          return whole
+        }
+        return ruleAtLeast(first)
+      })
+      if (next !== rule) {
+        coll[prop] = next
+        dirty = true
+        changed.push(coll.name + "." + prop)
+      }
+    }
+    if (dirty && !errors.length) app.save(coll)
+  }
+  return { changed: changed, errors: errors }
+}
+
+/**
+ * Optional URL prefix the core shell is served under (app_config.basePath),
+ * e.g. "/admin": "" (the site root) by default. Emailed links, the SPA
+ * fallback and the frontend router all follow it.
+ */
+function basePath() {
+  const raw = config.basePath === undefined || config.basePath === null ? "" : String(config.basePath)
+  const p = raw.replace(/\/+$/, "")
+  if (p !== "" && !/^(\/[a-z0-9][a-z0-9_-]*)+$/.test(p)) {
+    throw new Error('app_config.basePath must be "" or a path like "/admin" (lowercase letters, digits, - and _)')
+  }
+  if (p === "/api" || p.indexOf("/api/") === 0 || p === "/_" ) throw new Error("app_config.basePath cannot be under /api or /_")
+  return p
+}
+
 module.exports = {
   ladder,
   values,
@@ -115,6 +182,8 @@ module.exports = {
   rolesAtLeast,
   ruleAtLeast,
   recordFilterAtLeast,
+  syncRules,
+  basePath,
   RULE_LIVE,
   defaultRole: () => config.defaultRole,
   appName: () => config.appName,

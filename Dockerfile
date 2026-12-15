@@ -18,7 +18,9 @@ ARG PB_IMAGE_DIGEST=sha256:b3e964867b4a3656095548157157cc0df4b2cf07b691a869b2b19
 FROM ghcr.io/muchobien/pocketbase:${PB_VERSION}@${PB_IMAGE_DIGEST} AS pocketbase
 
 # --- frontend -----------------------------------------------------------------
-FROM node:24-alpine AS frontend
+# Every base is pinned by digest (Dependabot proposes bumps): the builder stage
+# does not ship, but a floating tag makes builds unreproducible.
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS frontend
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund --loglevel=error
@@ -29,9 +31,13 @@ ENV VITE_TIMEZONE=$VITE_TIMEZONE
 RUN npm run build
 
 # --- runtime ------------------------------------------------------------------
-FROM alpine:3.20
+# A supported Alpine release, digest-pinned like the bases above.
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-RUN apk add --no-cache ca-certificates tzdata su-exec \
+# Upgrade base packages first: a pinned digest freezes that day's patch level,
+# and Alpine security fixes land between releases.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ca-certificates tzdata su-exec \
  && addgroup -g 1000 -S pocketbase \
  && adduser -u 1000 -S -G pocketbase -H -h /pb_data pocketbase
 

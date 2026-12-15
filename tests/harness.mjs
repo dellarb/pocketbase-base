@@ -64,9 +64,12 @@ export async function startMailpit() {
 
 /**
  * A PocketBase instance. `env` is passed to the container; `dataDir` may be
- * reused across restarts. `hooksDir`/`migrationsDir` default to this checkout.
+ * reused across restarts. `hooksDir`/`migrationsDir` default to this checkout;
+ * `publicDir` is optional (must be the sibling of `hooksDir` named pb_public
+ * for core_routes' base-path page). `encryptionEnv` names the variable passed
+ * to --encryptionEnv (default PB_ENCRYPTION_KEY, as the image does).
  */
-export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsDir, expectFail = false } = {}) {
+export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsDir, publicDir, encryptionEnv = 'PB_ENCRYPTION_KEY', expectFail = false } = {}) {
   const port = await freePort()
   const base = `http://127.0.0.1:${port}`
   const dir = dataDir || mkdtempSync(join(tmpdir(), 'pbb-e2e-'))
@@ -79,7 +82,8 @@ export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsD
 
   if (PB_BIN) {
     // Stock binary, no Docker. Clean environment: nothing leaks in from the host.
-    const flags = [`--dir=${dir}`, `--migrationsDir=${migs}`, `--hooksDir=${hooks}`, `--encryptionEnv=PB_ENCRYPTION_KEY`]
+    const flags = [`--dir=${dir}`, `--migrationsDir=${migs}`, `--hooksDir=${hooks}`, `--encryptionEnv=${encryptionEnv}`,
+      ...(publicDir ? [`--publicDir=${publicDir}`] : [])]
     const penv = { PATH: process.env.PATH, HOME: dir, ...vars }
     run = (args, opts = {}) => spawnSync(PB_BIN, [...args, ...flags], { env: penv, cwd: dir, encoding: 'utf8', ...opts })
     let child
@@ -93,15 +97,17 @@ export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsD
     logs = () => out
   } else {
     const envArgs = Object.entries(vars).flatMap(([k, v]) => ['-e', `${k}=${v}`])
-    const mounts = ['-v', `${dir}:/pb_data`, '-v', `${hooks}:/pb_hooks:ro`, '-v', `${migs}:/pb_migrations:ro`]
+    const mounts = ['-v', `${dir}:/pb_data`, '-v', `${hooks}:/pb_hooks:ro`, '-v', `${migs}:/pb_migrations:ro`,
+      ...(publicDir ? ['-v', `${publicDir}:/pb_public:ro`] : [])]
     const common = ['--network', 'host', '--user', `${process.getuid()}:${process.getgid()}`, ...envArgs, ...mounts,
       '--entrypoint', '/usr/local/bin/pocketbase', PB_IMAGE]
-    const flags = ['--dir=/pb_data', '--migrationsDir=/pb_migrations', '--hooksDir=/pb_hooks', '--encryptionEnv=PB_ENCRYPTION_KEY']
+    const flags = ['--dir=/pb_data', '--migrationsDir=/pb_migrations', '--hooksDir=/pb_hooks', `--encryptionEnv=${encryptionEnv}`,
+      ...(publicDir ? ['--publicDir=/pb_public'] : [])]
     run = (args, opts = {}) => spawnSync('docker', ['run', '--rm', ...common, ...args, ...flags], { encoding: 'utf8', ...opts })
     let id
     start = () => { id = execFileSync('docker', ['run', '-d', ...common, ...serve, ...flags], { encoding: 'utf8' }).trim() }
     stopProc = () => { if (id) spawnSync('docker', ['rm', '-f', id], { stdio: 'ignore' }) }
-    logs = () => spawnSync('docker', ['logs', id], { encoding: 'utf8' }).stderr
+    logs = () => { const r = spawnSync('docker', ['logs', id], { encoding: 'utf8' }); return r.stdout + r.stderr }
   }
 
   if (expectFail) {
@@ -152,13 +158,13 @@ export async function startPocketBase({ env = {}, dataDir, hooksDir, migrationsD
  * (tests/fixtures/app_config.js). Core tests use this so an app's own hooks,
  * migrations and ladder can neither break nor mask them. Remove the dirs after.
  */
-export function coreOnlyDirs() {
+export function coreOnlyDirs({ appConfig = join(REPO, 'tests', 'fixtures', 'app_config.js') } = {}) {
   const hooks = mkdtempSync(join(tmpdir(), 'pbb-core-hooks-'))
   const migrations = mkdtempSync(join(tmpdir(), 'pbb-core-migs-'))
   for (const f of readdirSync(join(REPO, 'pb_hooks'))) {
     if (f.startsWith('core_')) copyFileSync(join(REPO, 'pb_hooks', f), join(hooks, f))
   }
-  copyFileSync(join(REPO, 'tests', 'fixtures', 'app_config.js'), join(hooks, 'app_config.js'))
+  copyFileSync(appConfig, join(hooks, 'app_config.js'))
   for (const f of readdirSync(join(REPO, 'pb_migrations'))) {
     const ts = Number(f.split('_')[0])
     if (ts >= 1700000000 && ts <= 1709999999) copyFileSync(join(REPO, 'pb_migrations', f), join(migrations, f))

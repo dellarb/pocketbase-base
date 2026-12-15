@@ -27,7 +27,6 @@ data/
 .registryz-name
 
 # Project-level docs that live outside the published base
-AGENTS.md
 docs/implementation.md
 
 # Portable release and fetched binary

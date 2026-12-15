@@ -2,7 +2,8 @@
 // CORE FILE (pocketbase-base). Do not edit in an app.
 //
 //   GET /api/app/config   public: app name, enabled sign-in methods, role ladder,
-//                         idle sign-out minutes
+//                         session hours, idle sign-out minutes, base path
+//   GET <basePath>/...    the core shell's page, when app_config.basePath is set
 //   GET /api/{path...}    JSON 404 for unknown API paths (instead of the SPA
 //                         fallback's index.html); real routes are more specific
 //
@@ -20,6 +21,36 @@ routerAdd("GET", "/api/app/config", (e) => {
 routerAdd("GET", "/api/{path...}", () => {
   throw new NotFoundError("API route not found.")
 })
+
+// app_config.basePath (e.g. "/admin"): the core shell lives under that prefix,
+// so deep links there get its page instead of PocketBase's root fallback. The
+// page is <publicDir><basePath>/index.html when the app builds one (an app that
+// serves something else at the root), else the root index.html. pb_public sits
+// beside pb_hooks in the image and in a portable release, so it is found from
+// __hooks rather than an absolute path. An invalid basePath is reported by
+// core_config at boot.
+;(() => {
+  let prefix = ""
+  try {
+    prefix = require(`${__hooks}/core_roles.js`).basePath()
+  } catch {
+    return
+  }
+  if (!prefix) return
+  routerAdd("GET", prefix + "/{path...}", (e) => {
+    const roles = require(`${__hooks}/core_roles.js`)
+    const dir = `${__hooks}/../pb_public`
+    const own = roles.basePath().slice(1) + "/index.html"
+    let page = "index.html"
+    try {
+      $os.stat(dir + "/" + own)
+      page = own
+    } catch {
+      // no dedicated page: the root app handles the prefix itself
+    }
+    return e.fileFS($os.dirFS(dir), page)
+  })
+})()
 
 routerUse((e) => {
   if (!e.request.url.path.startsWith("/_/")) {

@@ -1,0 +1,85 @@
+# SHARED FILE (pocketbase-base). Vulnerability scans (Trivy). The image scan is
+# the gate: a HIGH/CRITICAL vulnerability with a fix available fails the build,
+# on pushes/PRs and weekly (new CVEs land between commits). Findings also go
+# to GitHub Security > code scanning as SARIF when that is enabled for the
+# repository; those upload steps only report, so they continue on error.
+# Accepted exceptions go in .trivyignore.yaml, with a reason and an expiry.
+#
+# limit-severities-for-sarif is load-bearing: without it trivy-action drops the
+# severity filter for SARIF output, which also drops it from the exit-code
+# gate, so any fixable finding at any severity (e.g. UNKNOWN-severity Go
+# findings in the PocketBase binary) would fail the build.
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  # upload-sarif calls GET .../actions/runs/<id> to build its analysis key;
+  # without this it dies with "Resource not accessible by integration".
+  actions: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t app:ci .
+
+      - name: Scan image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: app:ci
+          scan-type: image
+          scanners: vuln
+          format: sarif
+          output: trivy-image.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          timeout: 10m
+          version: v0.77.0
+          trivyignores: .trivyignore.yaml
+          limit-severities-for-sarif: "true"
+
+      - name: Scan frontend lockfile
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: frontend
+          scanners: vuln
+          format: sarif
+          output: trivy-frontend.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          timeout: 10m
+          version: v0.77.0
+          trivyignores: .trivyignore.yaml
+          limit-severities-for-sarif: "true"
+
+      - name: Upload image SARIF
+        continue-on-error: true
+        if: ${{ always() && hashFiles('trivy-image.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+      - name: Upload frontend SARIF
+        continue-on-error: true
+        if: ${{ always() && hashFiles('trivy-frontend.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-frontend.sarif
+          category: trivy-frontend

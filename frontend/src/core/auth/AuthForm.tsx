@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { app } from '../../app.config'
 import { messageOf, pb } from '../lib/pb'
 import type { ServerConfig } from '../lib/types'
 import { Field } from '../ui/Field'
@@ -257,8 +258,10 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
     )
   }
 
+  const text = app.signIn ?? {}
+  const Note = text.note === undefined ? 'Accounts are by invitation only. Ask an administrator if you need access.' : text.note
   return (
-    <AuthLayout title="Sign in">
+    <AuthLayout title={text.title ?? 'Sign in'} lead={text.lead}>
       {hasPassword ? (
         <form onSubmit={signInWithPassword} className="form-stack">
           {emailField}
@@ -294,7 +297,7 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
           </button>
         </p>
       )}
-      <p className="muted small">Accounts are by invitation only. Ask an administrator if you need access.</p>
+      {typeof Note === 'string' ? <p className="muted small">{Note}</p> : Note ? <Note /> : null}
     </AuthLayout>
   )
 }

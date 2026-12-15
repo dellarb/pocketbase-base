@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { app } from '../app.config'
 import { AccountsPage } from './admin/AccountsPage'
 import { SettingsPage } from './admin/SettingsPage'
@@ -67,17 +67,19 @@ export default function App() {
 
   return (
     <SessionContext.Provider value={session}>
-      <Routes>
-        <Route element={<Shell />}>
-          <Route index element={<Home />} />
-          {app.routes.map(({ path, component: Page, minRole }) => (
-            <Route key={path} path={path} element={guard(minRole, <Page />)} />
-          ))}
-          <Route path="accounts" element={guard('admin', <AccountsPage />)} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
+      <BrowserRouter basename={config.basePath || undefined}>
+        <Routes>
+          <Route element={<Shell />}>
+            <Route index element={<Home />} />
+            {app.routes.map(({ path, component: Page, minRole }) => (
+              <Route key={path} path={path} element={guard(minRole, <Page />)} />
+            ))}
+            <Route path="accounts" element={guard('admin', <AccountsPage />)} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
     </SessionContext.Provider>
   )
 }
