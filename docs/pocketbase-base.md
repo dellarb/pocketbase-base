@@ -89,6 +89,7 @@ core file downstream.
 | Mail | `/_/` Settings > Mail, or `SMTP_*` env (wins) | none |
 | Own auth collection (customers, applicants…) | app migration + app boot hook (`app_*.pb.js`) setting its own methods and token lifetime; in the browser, its own `PocketBase` instance with its own `LocalAuthStore` key, reusing `core/lib/authGuard.ts`. Core touches only `users` and `_superusers`, and core rules and routes accept only `users` | — |
 | Business logic, schema | `app_*.pb.js`, migrations from `1710000000`, `src/app/**` | — |
+| Granular per-action permissions | `app_config.js` `permissions` (catalogue) and `permissions: [...]` on ladder entries (role presets); enforce with `core_permissions.js` `requirePermission`/`hasPermission` or `ruleHasPermission` in a migration (see "Optional granular feature permissions") | none (off) |
 
 ## 4. Authentication
 
@@ -444,6 +445,7 @@ Written on 0.42, re-verified on 0.43.1 by the full suite (the version in `pocket
 | Host wiring literal in `docker-compose.yml` | Compose cannot interpolate `${...}` from an `env_file`; values there (ports, image tag) were silently ignored, so plain `docker compose up` used the defaults |
 | One version pin: `pocketbase.version` | The Dockerfile cannot read a file in `FROM`, so it repeats the values and a test keeps them equal. Tests, CI and the fetch script read the file |
 | Portable path passes directories by flag, never defaults | A binary's default data/public directories differ between builds (the pinned image's defaults are `/pb_data` and `./pb_public`); explicit flags behave the same everywhere |
+| Feature permissions opt-in, exact-role, default deny; stored in a locked core collection synced at boot | A separate mechanism keeps account administration (`atLeast("admin")`) unchanged and lets an app grant one action to one user without inventing groups. Apps declaring no catalogue behave exactly as before; unknown keys fail closed everywhere |
 | No platform manifest in the repo | The app is a plain PocketBase app; whoever hosts it writes their own descriptor from the release tree |
 
 ## 14. Run it anywhere on a stock PocketBase
@@ -552,7 +554,7 @@ defaultRole: "user",
 
 A key may also be declared as a string. Keys are lowercase identifiers with optional dot-separated segments (letters, digits, underscores; start each segment with a letter; maximum 80 characters). Invalid/duplicate declarations or unknown preset keys stop boot. No declarations means no feature editor or change to existing app account/profile responses. Granting a permission directly and via the exact role gives one effective grant; removing either leaves the other.
 
-The append-only core migration creates locked `core_feature_grants` storage. No ordinary user or app admin may write it through native REST; the existing account-admin authority guards the dedicated checkbox endpoint. Role presets synchronize at boot. Removing a permission from the catalogue purges its grants at boot (re-adding it does not resurrect old direct grants). Admin audit rows record each direct grant/revocation; preset changes are system actions. Direct grants do not invalidate sessions; revocation is checked on the next request. Existing role changes still rotate the token key. Back up before migration.
+The append-only core migration creates locked `core_feature_grants` storage. No ordinary user, app admin or superuser may write it through native REST (the migration sets every API rule to `null`; superusers edit rows in `/_/`); the existing account-admin authority guards the dedicated checkbox endpoint. Role presets synchronize at boot. Removing a permission from the catalogue purges its grants at boot (re-adding it does not resurrect old direct grants). Admin audit rows record each direct grant/revocation; preset changes are system actions. Direct grants do not invalidate sessions; revocation is checked on the next request. Existing role changes still rotate the token key. Back up before migration.
 
 **Native collection rule** (app migration after core migrations):
 
@@ -567,6 +569,8 @@ migrate((app) => {
 ```
 
 This generates a native rule, not a runtime JS call. Add it with `&&` to existing ownership/tenant/status filters (group existing OR expressions). Configure the key before running the migration. Unknown keys generate an always-deny expression; after correcting a typo, use a new migration to regenerate the rule. Removing a known permission disables its old rule because matching persisted grants are removed. Keep migrations append-only.
+
+**One joined table, one key per rule.** PocketBase resolves `@collection.core_feature_grants.<field>` as a single join shared by every reference in the rule, so two `ruleHasPermission()` calls AND-ed together (two different keys) can never both match — the rule matches nothing. That is safe (fail closed) but if a table genuinely needs two keys, enforce the second in a hook or split the table; do not assume AND-ing two generated snippets works. A single key composed with an owner/tenant filter works as documented (the test covers grants on one table, a tenant filter that still denies, and an AND of two keys that denies as expected).
 
 **Custom action** (app hook):
 

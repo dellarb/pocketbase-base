@@ -13,7 +13,7 @@ function definition() {
   for (const entry of entries) {
     const key = typeof entry === "string" ? entry : entry && entry.key
     if (typeof key !== "string" || key.length > 80 || !KEY.test(key) || keys.has(key)) {
-      throw new Error("invalid or duplicate feature permission: " + JSON.stringify(key))
+      throw new Error("app_config.permissions: invalid or duplicate feature permission " + JSON.stringify(key))
     }
     keys.add(key)
     catalogue.push({ key, label: String((entry && entry.label) || key) })
@@ -23,7 +23,7 @@ function definition() {
     const raw = config.roles.find(r => r.value === role.value)
     const grants = raw.permissions === undefined ? [] : raw.permissions
     if (!Array.isArray(grants) || grants.some(k => typeof k !== "string" || !keys.has(k))) {
-      throw new Error("unknown or invalid feature permission preset for role " + role.value)
+      throw new Error("app_config.roles: unknown or invalid feature permission preset for role " + role.value)
     }
     presets[role.value] = Array.from(new Set(grants)).sort()
   }
