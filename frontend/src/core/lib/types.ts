@@ -14,6 +14,7 @@ export interface RoleDef {
 /** GET /api/app/config — public, loaded before sign-in. */
 export interface ServerConfig {
   appName: string
+  oidc?: { enabled: boolean; displayName: string; autoRedirect: boolean; callbackURL: string }
   authMethods: Array<'password' | 'otp'>
   /** Lowest first; the last entry is always "admin". */
   roles: RoleDef[]

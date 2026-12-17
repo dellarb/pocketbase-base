@@ -4,6 +4,7 @@ import { messageOf, pb } from '../lib/pb'
 import type { ServerConfig } from '../lib/types'
 import { Field } from '../ui/Field'
 import { Notice } from '../ui/Parts'
+import { OidcLogin } from './OidcLogin'
 import { AuthLayout } from './AuthLayout'
 
 /**
@@ -262,6 +263,7 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
   const Note = text.note === undefined ? 'Accounts are by invitation only. Ask an administrator if you need access.' : text.note
   return (
     <AuthLayout title={text.title ?? 'Sign in'} lead={text.lead}>
+      {config.oidc?.enabled && <OidcLogin config={config} />}
       {hasPassword ? (
         <form onSubmit={signInWithPassword} className="form-stack">
           {emailField}
@@ -279,7 +281,7 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
             </button>
           )}
         </form>
-      ) : (
+      ) : hasOtp ? (
         <form onSubmit={(e) => { e.preventDefault(); void requestCode() }} className="form-stack">
           {emailField}
           {feedback}
@@ -288,7 +290,7 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
             {busy ? 'Sending…' : 'Email me a sign-in link'}
           </button>
         </form>
-      )}
+      ) : null}
 
       {hasPassword && (
         <p>

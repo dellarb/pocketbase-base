@@ -176,6 +176,8 @@ onBootstrap((e) => {
     "<p>The link and code expire in 10 minutes and work once.</p>\n")
   app.save(users)
 
+  require(__hooks + "/core_oidc_runtime.js").applyAtBoot(app)
+
   // Superusers: same token lifetime; the emailed second factor is opt-in
   // (resolved on). Explicit off: a database that booted with it on
   // converges back without a manual dashboard edit.

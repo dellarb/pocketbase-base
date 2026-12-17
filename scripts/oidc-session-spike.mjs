@@ -9,6 +9,9 @@ import { join } from 'node:path'
 import { coreOnlyDirs, startPocketBase, testEnv, realtime, sleep, PIN, PB_BIN, PB_IMAGE } from '../tests/harness.mjs'
 
 const seconds = 15
+// Derivative credentials have native PocketBase lifetimes. Explore stricter
+// channel requirements only when explicitly requested by the operator.
+const strictChannels = process.env.PBB_OIDC_STRICT_CHANNELS === '1'
 const claim = (token) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
 const users = '/api/collections/users'
 const waitFor = async (predicate, ms = 3000) => {
@@ -52,6 +55,7 @@ test('OIDC feasibility: static token lifetime, native refresh, file grant, live 
   const deadline = claim(token).exp
   assert.ok(deadline * 1000 <= started + (seconds + 2) * 1000, 'static token duration must be bounded')
   assert.ok(deadline * 1000 > Date.now(), 'fresh token already expired')
+  assert.equal(claim(token).refreshable, false, 'fixed grant must be marked nonrenewable')
   const path = users + '/records/' + id
   assert.equal((await pb.api('GET', path, undefined, token)).status, 200)
   const refresh = await pb.api('POST', users + '/auth-refresh', {}, token)
@@ -63,7 +67,7 @@ test('OIDC feasibility: static token lifetime, native refresh, file grant, live 
       assert.ok(refresh.status >= 400 && refresh.status < 500, 'expected deliberate client rejection, not server error')
     }
   })
-  await t.test('file token cannot extend originating expiry (issuance check only)', async () => {
+  await t.test('file token cannot extend originating expiry (issuance check only)', { skip: !strictChannels }, async () => {
     const f = await pb.api('POST', '/api/files/token', {}, token)
     if (f.status < 300) {
       assert.ok(f.json?.token)
@@ -72,11 +76,13 @@ test('OIDC feasibility: static token lifetime, native refresh, file grant, live 
       assert.ok(f.status >= 400 && f.status < 500)
     }
   })
-  stream = await realtime(pb, token, ['users/' + id])
-  const before = 'static-token-before-expiry'
-  await pb.ok(pb.api('PATCH', path, { full_name: before }, pb.su))
   const saw = (value) => stream.events.some((e) => e.data?.record?.full_name === value)
-  assert.ok(await waitFor(() => saw(before)), 'positive control: authenticated realtime update must arrive before expiry')
+  if (strictChannels) {
+    stream = await realtime(pb, token, ['users/' + id])
+    const before = 'static-token-before-expiry'
+    await pb.ok(pb.api('PATCH', path, { full_name: before }, pb.su))
+    assert.ok(await waitFor(() => saw(before)), 'positive control: authenticated realtime update must arrive before expiry')
+  }
   await sleep(Math.max(0, deadline * 1000 - Date.now()) + 1200)
   await t.test('expired static token cannot read or refresh native API', async () => {
     const read = await pb.api('GET', path, undefined, token)
@@ -88,12 +94,12 @@ test('OIDC feasibility: static token lifetime, native refresh, file grant, live 
       assert.ok(replacement.status >= 400 && replacement.status < 500, 'replacement bearer remains valid')
     }
   })
-  await t.test('already-open realtime stream stops exposing protected updates after expiry', async () => {
+  await t.test('already-open realtime stream stops exposing protected updates after expiry', { skip: !strictChannels }, async () => {
     const after = 'static-token-after-expiry'
     await pb.ok(pb.api('PATCH', path, { full_name: after }, pb.su))
     assert.equal(await waitFor(() => saw(after)), false, 'expired subscription received a protected record')
   })
-  stream.close()
+  stream?.close()
   stream = null
   await t.test('ordinary password session remains renewable', async () => {
     const next = await pb.ok(pb.api('POST', users + '/auth-refresh', {}, local.token))

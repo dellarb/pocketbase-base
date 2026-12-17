@@ -1,3 +1,5 @@
+import { OidcSettings } from './OidcSettings'
+import { OidcAccountLink } from './OidcAccountLink'
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
 import { Field } from '../ui/Field'
@@ -13,7 +15,7 @@ import { CURRENT_BUILD } from '../lib/version'
 
 /** The signed-in person's own profile and password. Role is not editable here. CORE FILE. */
 export function SettingsPage() {
-  const { profile, config, reload } = useSession()
+  const { profile, config, reload, atLeast } = useSession()
   const onSaved = reload
   const hasPassword = config.authMethods.includes('password')
   const { hash } = useLocation()
@@ -29,6 +31,8 @@ export function SettingsPage() {
       <div className="settings">
         <ProfileForm profile={profile} onSaved={onSaved} />
         {hasPassword && <PasswordForm profile={profile} />}
+        {config.oidc?.enabled && <OidcAccountLink />}
+        {atLeast('admin') && <OidcSettings />}
         <section className="panel" aria-labelledby="about-h">
           <h2 id="about-h">About</h2>
           <p><strong>Application version:</strong> {__APP_VERSION__}</p>

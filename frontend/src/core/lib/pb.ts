@@ -1,3 +1,4 @@
+import { rememberOidcExpiry } from './oidcSession'
 import PocketBase, { getTokenPayload, type RecordModel, type SendOptions } from 'pocketbase'
 import {
   authorizationFrom,
@@ -80,6 +81,7 @@ export function invalidateSessionOn401(status: number, sentToken: string | null 
  */
 export function expireSessionIfNeeded(): boolean {
   if (!isExpiredSession(pb.authStore.token, pb.authStore.isValid)) return false
+  rememberOidcExpiry(pb.authStore.token)
   leaveSignInNotice(SESSION_ENDED_NOTICE)
   pb.authStore.clear()
   return true

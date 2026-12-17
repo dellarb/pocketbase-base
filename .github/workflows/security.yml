@@ -51,6 +51,18 @@ jobs:
           trivyignores: .trivyignore.yaml
           limit-severities-for-sarif: "true"
 
+      - name: Print image vulnerability findings
+        if: ${{ always() && hashFiles('trivy-image.sarif') != '' }}
+        run: |
+          python3 - <<'PY'
+          import json
+          with open('trivy-image.sarif') as f:
+              sarif = json.load(f)
+          for run in sarif.get('runs', []):
+              for result in run.get('results', []):
+                  print(result.get('ruleId', ''), result.get('level', ''), result.get('message', {}).get('text', ''))
+          PY
+
       - name: Scan frontend lockfile
         if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

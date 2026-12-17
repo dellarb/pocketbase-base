@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { isOidcSession, suppressOidcOnLogout } from './oidcSession'
 import { refreshSession, renewalDue } from './authGuard'
 import {
   currentUser,
@@ -126,7 +127,7 @@ export function useAuth(): AuthState {
       // Backstop for the expiry timer (sleep, throttled timers): an expired
       // token ends the session instead of leaving stale signed-in state.
       if (expireSessionIfNeeded()) return
-      if (!pb.authStore.isValid) return
+      if (!pb.authStore.isValid || isOidcSession(pb.authStore.token)) return
       const lastRefresh = Number(localStorage.getItem(REFRESH_KEY) || 0)
       if (!renewalDue({ exp: tokenExpiryMs(), now: Date.now(), sessionHours, lastRefresh })) return
       // Stamp before refreshing: every tab shares localStorage, so parallel
@@ -148,6 +149,7 @@ export function useAuth(): AuthState {
   }, [reload, sessionHours])
 
   const signOut = useCallback(async () => {
+    suppressOidcOnLogout()
     pb.authStore.clear()
   }, [])
 

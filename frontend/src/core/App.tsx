@@ -4,6 +4,7 @@ import { app } from '../app.config'
 import { AccountsPage } from './admin/AccountsPage'
 import { SettingsPage } from './admin/SettingsPage'
 import { AuthForm, isAuthLink } from './auth/AuthForm'
+import { oidcCallback } from './lib/oidc'
 import { AuthLayout } from './auth/AuthLayout'
 import { PendingAccess } from './auth/PendingAccess'
 import { setAppName } from './lib/appName'
@@ -56,7 +57,7 @@ export default function App() {
   }
   // Auth links must work even with a session open (e.g. a reset link).
   // Each new link remounts the form so it is handled from scratch.
-  if (!profile || isAuthLink()) return <AuthForm key={isAuthLink() ? hash : 'form'} config={config} notice={notice} />
+  if (!profile || isAuthLink() || (config.oidc?.enabled && oidcCallback())) return <AuthForm key={isAuthLink() ? hash : 'form'} config={config} notice={notice} />
   if (!session || !config.roles.some((r) => r.value === profile.role)) {
     return <PendingAccess email={profile.email} onSignOut={signOut} />
   }

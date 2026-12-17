@@ -15,7 +15,10 @@
 
 routerAdd("GET", "/api/app/config", (e) => {
   const config = require(`${__hooks}/core_config.js`)
-  return e.json(200, config.publicView(config.read()))
+  const view = config.publicView(config.read())
+  const oidc = require(__hooks + "/core_oidc_runtime.js").publicView(e.app)
+  if (oidc) view.oidc = oidc
+  return e.json(200, view)
 })
 
 routerAdd("GET", "/api/{path...}", () => {
