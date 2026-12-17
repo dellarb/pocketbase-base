@@ -65,6 +65,24 @@ test('OIDC settings: admin-only, trust settings env-only, nothing active without
   assert.ok((await pb.api('POST', '/api/collections/users/auth-refresh', {}, token)).status < 300)
   const settings = await pb.ok(pb.api('GET', '/api/settings', undefined, pb.su))
   assert.ok(settings.rateLimits.rules.some(r => r.label === 'POST /api/app/oidc/start'))
+
+  // An independently configured native provider belongs to the operator,
+  // not this opt-in feature. It must survive a restart with PBB OIDC off.
+  const collection = await pb.ok(pb.api('GET', '/api/collections/users', undefined, pb.su))
+  await pb.ok(pb.api('PATCH', '/api/collections/users', { oauth2: {
+    ...collection.oauth2, enabled: true, providers: [{
+      name: 'oidc', clientId: 'native-client', clientSecret: 'native-secret',
+      authURL: 'https://id.example/authorize', tokenURL: 'https://id.example/token',
+      userInfoURL: '', pkce: true, extra: { jwksURL: 'https://id.example/jwks', issuers: ['https://id.example'] },
+    }],
+  } }, pb.su))
+  pb.stop()
+  pb = await startPocketBase({ dataDir: pb.dataDir, hooksDir: dirs.hooks, migrationsDir: dirs.migrations,
+    env: testEnv({ AUTH_MFA: 'off', AUTH_METHODS: 'password' }) })
+  const native = await pb.ok(pb.api('GET', '/api/collections/users', undefined, pb.su))
+  assert.equal(native.oauth2.enabled, true)
+  assert.equal(native.oauth2.providers[0].clientId, 'native-client')
+  assert.equal((await pb.ok(pb.api('GET', '/api/app/config'))).oidc, undefined)
 })
 
 test('OIDC boot: invalid environment refuses to start', { skip: SKIP_PORTABLE, timeout: 60000 }, async (t) => {

@@ -62,7 +62,9 @@ Also choose:
   can reach this app). If the provider's token or JWKS endpoints are on another
   origin than the issuer, list it in `OIDC_TRUSTED_ORIGINS`. Keep at least one
   local sign-in method: it is how users link, and how everyone gets in while
-  the provider is down. Changing issuer or client ID later unlinks everyone.
+  the provider is down. Changing issuer or client ID later unlinks everyone
+  and ends affected users' sessions. Cached discovery endpoints must still
+  satisfy the current trusted-origin and HTTPS policy.
   The client secret ends up in the database (PocketBase's `users` options), so
   it is in every backup. See the manual §4.
 

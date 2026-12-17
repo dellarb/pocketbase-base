@@ -204,7 +204,10 @@ the ID token (signature via JWKS, issuer, audience, expiry); the base adds:
   second factor). Unlink: the user in Settings, or an admin on the accounts
   page (`oidc_unlink`); either ends all the user's sessions. A tombstone drops
   the link so the person can be invited and link again. Changing issuer or
-  client ID removes every link at the next apply (`oidc_links_reset`).
+  client ID removes every link at the next apply (`oidc_links_reset`) and ends
+  affected users' sessions. Disabling or changing providers invalidates pending
+  OIDC MFA challenges. Native external-auth DELETE is blocked for PBB-managed
+  OIDC links; use the PBB unlink routes so session revocation cannot be bypassed.
 - **Failure modes.** Invalid OIDC env refuses to start. An unreachable provider
   never does: SSO stays off (or keeps the endpoints discovered earlier for the
   same provider), local sign-in works, a 5-minute cron retries, and admins see

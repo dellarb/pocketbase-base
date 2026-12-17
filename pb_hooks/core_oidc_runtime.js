@@ -107,9 +107,26 @@ function prepare(app, c) {
   try { return { metadata: discover(c), stale: "" } }
   catch (err) {
     const message = String(err && err.message || "discovery failed")
-    if (existing && existing.namespace === namespace(c) && existing.metadata) return { metadata: existing.metadata, stale: message }
+    if (existing && existing.namespace === namespace(c) && existing.metadata) {
+      // A changed origin allowlist (or a development-to-production move)
+      // also applies to cached endpoints. Never revive a disallowed endpoint.
+      try {
+        for (const key of ["authURL", "tokenURL", "jwksURL"])
+          policy.trustedOrigin(existing.metadata[key], c.issuer, extraOrigins(), allowHttp())
+        return { metadata: existing.metadata, stale: message }
+      } catch (_) { throw safeError("OIDC cached endpoints no longer satisfy the trusted origin policy") }
+    }
     throw safeError("OIDC discovery failed: " + message)
   }
+}
+// OAuth MFA challenges carry only a method, not an issuer or provider ID.
+// Invalidate them on disable/reset so an old first factor cannot cross a
+// provider boundary. On unlink, invalidate only that user's pending challenge.
+function clearOidcMfa(tx, collectionId, userId) {
+  const filter = "collectionRef = {:collection} && method = 'oauth2'" + (userId ? " && recordRef = {:user}" : "")
+  const params = { collection: collectionId }
+  if (userId) params.user = userId
+  for (const row of tx.findRecordsByFilter("_mfas", filter, "", 0, 0, params)) tx.delete(row)
 }
 function commit(tx, c, metadata) {
   const ns = namespace(c), existing = lib.getMeta(tx, NS)
@@ -122,8 +139,14 @@ function commit(tx, c, metadata) {
   let removed = 0
   if (!existing || existing.namespace !== ns) {
     for (const link of tx.findAllExternalAuthsByCollection(users)) {
-      if (link.provider() === "oidc") { tx.delete(link); removed++ }
+      if (link.provider() !== "oidc") continue
+      const user = tx.findRecordById(users, link.recordRef())
+      tx.delete(link)
+      user.refreshTokenKey()
+      tx.save(user)
+      removed++
     }
+    clearOidcMfa(tx, users.id)
   }
   users.oauth2.enabled = true
   // Native generic provider must use verified ID-token claims. Do not configure
@@ -139,6 +162,10 @@ function commit(tx, c, metadata) {
   if (removed) lib.audit(tx, null, { id: "oidc_configuration" }, "oidc_links_reset", String(removed))
 }
 function deactivate(tx) {
+  const existing = lib.getMeta(tx, NS)
+  // PBB disabled by default must not touch an independently configured
+  // native PocketBase provider. Only deactivate a provider PBB applied.
+  if (!existing || !existing.active) return
   const users = tx.findCollectionByNameOrId("users")
   users.unmarshalJSON(users.marshalJSON())
   const providers = users.oauth2.providers || []
@@ -148,8 +175,8 @@ function deactivate(tx) {
     users.oauth2.enabled = rest.length > 0
     tx.save(users)
   }
-  const existing = lib.getMeta(tx, NS)
-  if (existing && existing.active) lib.setMeta(tx, NS, Object.assign({}, existing, { active: false }))
+  clearOidcMfa(tx, users.id)
+  lib.setMeta(tx, NS, Object.assign({}, existing, { active: false }))
 }
 // Never throws: on failure OIDC stays off and local sign-in keeps working.
 function applyNow(app, c) {
@@ -384,7 +411,6 @@ function authWithOAuth(e) {
 function authResponse(e) {
   if (!lib.getMeta(e.app, NS)) return e.next()
   const a = active(e.app)
-  if (!a) return e.next()
   const body = lib.bodyOf(e)
   let oidc = e.authMethod === "oauth2" && body.provider === "oidc"
   const mfaId = String(body.mfaId || "")
@@ -395,6 +421,7 @@ function authResponse(e) {
     } catch (_) { /* normal native MFA rejection */ }
   }
   if (oidc) {
+    if (!a) throw new ForbiddenError("Single sign-on is no longer available; sign in again")
     e.token = e.record.newStaticAuthToken(a.c.sessionMaxMinutes * 60000000000)
     e.meta = { pbbOidc: true }
     if (e.authMethod === "oauth2" && a.c.trustProviderMfa) e.authMethod = ""
@@ -404,7 +431,7 @@ function authResponse(e) {
     return
   }
   // A fresh local sign-in that asks for it gets a one-time link grant.
-  if (body.oidcLink === true && (e.authMethod === "password" || e.authMethod === "otp") && liveLocal(e.record)) {
+  if (a && body.oidcLink === true && (e.authMethod === "password" || e.authMethod === "otp") && liveLocal(e.record)) {
     const grant = $security.randomString(48), key = GRANT + e.record.id
     lib.setMeta(e.app, key, { hash: $security.sha256(grant), expires: Date.now() + GRANT_TTL })
     e.meta = { pbbOidcLinkGrant: grant }
@@ -436,6 +463,8 @@ function unlink(app, userId, actor, how) {
       if (link.provider() === "oidc") { tx.delete(link); removed++ }
     }
     if (!removed) throw lib.HttpError(409, "no single sign-on identity is linked")
+    clearOidcMfa(tx, user.collection().id, user.id)
+    deleteMeta(tx, GRANT + user.id)
     user.refreshTokenKey()
     tx.save(user)
     lib.audit(tx, actor, { id: user.id, email: user.getString("email") }, "oidc_unlink", how)
@@ -447,11 +476,20 @@ function unlink(app, userId, actor, how) {
 function dropLinks(app, user) {
   for (const link of app.findAllExternalAuthsByRecord(user)) if (link.provider() === "oidc") app.delete(link)
 }
+// Native external-auth DELETE would otherwise remove a link without ending
+// its sessions. Require the existing atomic PBB unlink operation instead.
+function guardNativeUnlink(e) {
+  const managed = lib.getMeta(e.app, NS)
+  const users = e.app.findCollectionByNameOrId("users")
+  if (managed && e.record.getString("collectionRef") === users.id && e.record.getString("provider") === "oidc")
+    throw new ForbiddenError("Use Single sign-on in Settings or the accounts page to unlink and end sessions")
+  return e.next()
+}
 function myIdentity(app, user) {
   const linked = app.findAllExternalAuthsByRecord(user).some(link => link.provider() === "oidc")
   return { available: !!active(app), linked }
 }
 module.exports = {
   read, adminView, saveSettings, publicView, applyAtBoot, maintain, start, guardExchange,
-  authWithOAuth, authResponse, unlink, dropLinks, linkedUserIds, myIdentity, callback,
+  authWithOAuth, authResponse, unlink, dropLinks, linkedUserIds, myIdentity, callback, guardNativeUnlink,
 }

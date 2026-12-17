@@ -187,6 +187,13 @@ test('OIDC: transaction, fresh-sign-in linking, bounded session, unlink, tombsto
   await deny(c.exchange(await c.begin()))
   await pb.ok(pb.api('PATCH', '/api/collections/users/records/' + adminId, { suspended: false }, pb.su))
 
+  // Native deletion must not bypass the session-revoking unlink route.
+  const nativeLink = (await c.links()).find(link => link.recordRef === adminId)
+  assert.ok(nativeLink)
+  const linkedUser = (await pb.ok(c.password('admin@example.com', 'admin-password-1'))).token
+  assert.equal((await pb.api('DELETE', '/api/collections/_externalAuths/records/' + nativeLink.id, undefined, linkedUser)).status, 403)
+  assert.equal((await c.links()).length, 1)
+
   // Self-unlink removes the identity and ends every session.
   const mine = (await pb.ok(c.password('admin@example.com', 'admin-password-1'))).token
   await pb.ok(pb.api('POST', '/api/app/oidc/unlink', {}, mine))
@@ -214,7 +221,8 @@ test('OIDC: transaction, fresh-sign-in linking, bounded session, unlink, tombsto
   assert.deepEqual((await c.links()).map(l => l.recordRef), [])
 
   // Re-link the member, then change the provider's client: old links go.
-  assert.equal((await c.link('member@example.com', 'member-password-1', { sub: 'bob', email: 'member@example.com' })).result.status, 200)
+  const beforeReset = await c.link('member@example.com', 'member-password-1', { sub: 'bob', email: 'member@example.com' })
+  assert.equal(beforeReset.result.status, 200)
   assert.equal((await c.links()).length, 1)
   pb.stop()
   const dataDir = pb.dataDir
@@ -223,6 +231,8 @@ test('OIDC: transaction, fresh-sign-in linking, bounded session, unlink, tombsto
   const c2 = client(pb, idp)
   assert.equal((await c2.links()).length, 0)
   assert.equal((await c2.audit('oidc_links_reset')).length, 1)
+  assert.equal((await pb.api('GET', '/api/app/oidc/me', undefined, beforeReset.result.json.token)).status, 401)
+  assert.equal((await pb.api('POST', '/api/collections/users/auth-refresh', {}, beforeReset.local.token)).status, 401)
   await deny(c2.exchange(await c2.begin({ overrides: { sub: 'bob', email: 'member@example.com' } })))
 })
 
@@ -244,10 +254,23 @@ test('OIDC with MFA: the link is audited even when the second factor is pending;
   assert.equal(claims(done.token).refreshable, false)
   assert.equal((await c.audit('oidc_login')).length, 1)
 
+  const pending = await c.exchange(await c.begin())
+  assert.equal(pending.status, 401)
+  assert.ok(pending.json.mfaId)
+
+  pb.stop()
+  pb = await startPocketBase({ dataDir: pb.dataDir, hooksDir: dirs.hooks, migrationsDir: dirs.migrations,
+    env: oidcEnv(idp, { ...mfa, OIDC_ENABLED: 'false' }) })
+  c = client(pb, idp)
+  // The previous provider's first factor must not turn into a renewable
+  // password session when OIDC is disabled.
+  await deny(c.password('admin@example.com', 'admin-password-1', { mfaId: pending.json.mfaId }))
+  assert.equal((await pb.ok(pb.api('GET', '/api/app/config'))).oidc, undefined)
   pb.stop()
   pb = await startPocketBase({ dataDir: pb.dataDir, hooksDir: dirs.hooks, migrationsDir: dirs.migrations,
     env: oidcEnv(idp, { ...mfa, OIDC_TRUST_PROVIDER_MFA: 'true' }) })
   c = client(pb, idp)
+  await deny(c.password('admin@example.com', 'admin-password-1', { mfaId: pending.json.mfaId }))
   const trusted = await c.exchange(await c.begin())
   assert.equal(trusted.status, 200, JSON.stringify(trusted.json))
   assert.equal(trusted.json.meta?.pbbOidc, true)

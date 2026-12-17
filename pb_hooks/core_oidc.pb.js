@@ -58,6 +58,7 @@ routerAdd("GET", "/api/app/oidc/callback", e => {
 routerUse(e => require(__hooks + "/core_oidc_runtime.js").guardExchange(e))
 onRecordAuthWithOAuth2Request(e => require(__hooks + "/core_oidc_runtime.js").authWithOAuth(e), "users")
 onRecordAuthRequest(e => require(__hooks + "/core_oidc_runtime.js").authResponse(e), "users")
+onRecordDeleteRequest(e => require(__hooks + "/core_oidc_runtime.js").guardNativeUnlink(e), "_externalAuths")
 onRecordUpdate(e => {
   const deleting = !!e.record.getString("deleted_at") && !e.record.original().getString("deleted_at")
   e.next()
