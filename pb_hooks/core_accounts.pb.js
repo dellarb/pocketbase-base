@@ -226,6 +226,7 @@ routerAdd("GET", "/api/app/admin/accounts", (e) => {
   const deleted = e.request.url.query().get("deleted") === "1"
   const rows = e.app.findRecordsByFilter("users", deleted ? "deleted_at != ''" : "deleted_at = ''",
     deleted ? "-deleted_at" : "created", 10000, 0)
+  const oidcLinked = require(`${__hooks}/core_oidc_runtime.js`).linkedUserIds(e.app)
   return e.json(200, {
     items: rows.map((u) => ({
       id: u.id,
@@ -237,6 +238,7 @@ routerAdd("GET", "/api/app/admin/accounts", (e) => {
       suspended: u.getBool("suspended"),
       suspended_reason: u.getString("suspended_reason"),
       deleted_at: u.getString("deleted_at"),
+      oidc_linked: !!oidcLinked[u.id],
       created: u.getString("created"),
       updated: u.getString("updated"),
       ...permissionProjection(u),

@@ -1,4 +1,4 @@
-import { markOidcSession } from './oidcSession'
+import { markOidcSession, signedOutOfOidc } from './oidcSession'
 import { callApi, pb, type AuthUser } from './pb'
 
 type Pending = { state: string; verifier: string; returnPath: string }
@@ -21,18 +21,23 @@ function b64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export async function startOidc(link = false) {
+/** Start SSO. Linking needs the one-time grant from a fresh local sign-in (`confirmForLink`). */
+export async function startOidc(link?: { grant: string }) {
   sessionStorage.setItem(skipKey, '1')
   sessionStorage.removeItem(renewalKey)
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)))
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
-  const result = await callApi<{ state: string; authorizationURL: string }>('/api/app/oidc/start', { challenge, link })
+  const result = await callApi<{ state: string; authorizationURL: string }>('/api/app/oidc/start',
+    link ? { challenge, link: true, grant: link.grant } : { challenge })
   const returnPath = safeReturn(window.location.pathname + window.location.search + window.location.hash)
   sessionStorage.setItem(pendingKey, JSON.stringify({ state: result.state, verifier, returnPath }))
   window.location.assign(result.authorizationURL)
 }
 
 export function shouldAutoOidc(auto: boolean) {
+  // An explicit sign-out suppresses automatic SSO in every tab until the next
+  // successful SSO sign-in; otherwise a new tab would sign straight back in.
+  if (signedOutOfOidc()) return false
   return sessionStorage.getItem(renewalKey) === '1' || (auto && !sessionStorage.getItem(skipKey))
 }
 
@@ -76,4 +81,25 @@ export async function finishOidcMfa(otpId: string, code: string, mfaId: string, 
     method: 'POST', body: { otpId, password: code, mfaId },
   })
   accept(result, returnPath)
+}
+
+type LinkAuth = Result & { meta?: { pbbOidcLinkGrant?: string } }
+export type LinkStep = { grant: string } | { mfaId: string }
+
+/**
+ * Re-authenticate locally to obtain a one-time link grant. Saves the fresh
+ * session. Returns `{ mfaId }` when PocketBase wants the other factor first.
+ */
+export async function confirmForLink(body: Record<string, unknown>, path: 'auth-with-password' | 'auth-with-otp'): Promise<LinkStep> {
+  try {
+    const result = await pb.send<LinkAuth>('/api/collections/users/' + path, { method: 'POST', body: { ...body, oidcLink: true } })
+    const grant = result.meta?.pbbOidcLinkGrant
+    if (!grant) throw new Error('Single sign-on linking is not available.')
+    pb.authStore.save(result.token, result.record)
+    return { grant }
+  } catch (err) {
+    const mfaId = (err as { response?: { mfaId?: string } }).response?.mfaId
+    if (mfaId) return { mfaId }
+    throw err
+  }
 }

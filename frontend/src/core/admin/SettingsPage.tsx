@@ -31,7 +31,7 @@ export function SettingsPage() {
       <div className="settings">
         <ProfileForm profile={profile} onSaved={onSaved} />
         {hasPassword && <PasswordForm profile={profile} />}
-        {config.oidc?.enabled && <OidcAccountLink />}
+        <OidcAccountLink />
         {atLeast('admin') && <OidcSettings />}
         <section className="panel" aria-labelledby="about-h">
           <h2 id="about-h">About</h2>

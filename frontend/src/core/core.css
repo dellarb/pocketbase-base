@@ -1182,6 +1182,21 @@ ul.audit {
    ========================================================================== */
 
 /* Tablet: sidebar becomes an icon rail. */
+/* Read-only label/value pairs (e.g. SSO settings set in the environment). */
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.35rem 1rem;
+  margin: 0 0 1rem;
+}
+.facts dt {
+  color: var(--ink-3);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 1099px) {
   :root {
     --sidebar-w: 4.75rem;

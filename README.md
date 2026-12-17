@@ -6,7 +6,8 @@
 <!-- SHARED FILE: apps replace the intro with their own, and keep the base sections. -->
 
 A lean, maintained foundation for PocketBase apps: **invite-only users,
-password + magic-link sign-in, optional email-code MFA, sliding sessions, a role
+password + magic-link sign-in, optional OIDC single sign-on, optional email-code
+MFA, sliding sessions, a role
 ladder, an admin accounts page and an audit trail**, in one container
 (PocketBase + React/Vite/TypeScript; version in `pocketbase.version`). It also
 runs on a bare stock PocketBase binary. Apps are built on it and merge its

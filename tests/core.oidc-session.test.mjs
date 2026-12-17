@@ -1,43 +1,32 @@
-// Opt-in feasibility spike for pbb_oidc.md G3/G5. No production hooks.
-// Run: PB_BIN=/path/to/pocketbase node --test scripts/oidc-session-spike.mjs
-// A Docker image can also be used through the normal harness.
-// Deliberately fails rather than claiming OIDC is safe if a boundary is missing.
+// CORE TEST (pocketbase-base). The native non-renewable token OIDC sign-in
+// issues (newStaticAuthToken): bounded lifetime, refresh cannot extend it,
+// expiry and local suspension end it. Run on the pinned stock binary:
+// PB_BIN=$(scripts/fetch-pocketbase.sh) node --test tests/core.oidc-session.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { coreOnlyDirs, startPocketBase, testEnv, realtime, sleep, PIN, PB_BIN, PB_IMAGE } from '../tests/harness.mjs'
+import { coreOnlyDirs, startPocketBase, testEnv, sleep, SKIP_PORTABLE } from './harness.mjs'
 
 const seconds = 15
-// Derivative credentials have native PocketBase lifetimes. Explore stricter
-// channel requirements only when explicitly requested by the operator.
-const strictChannels = process.env.PBB_OIDC_STRICT_CHANNELS === '1'
 const claim = (token) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
 const users = '/api/collections/users'
-const waitFor = async (predicate, ms = 3000) => {
-  const until = Date.now() + ms
-  while (!predicate() && Date.now() < until) await sleep(50)
-  return predicate()
-}
 
-test('OIDC feasibility: static token lifetime, native refresh, file grant, live realtime and local revocation', { timeout: 90000 }, async (t) => {
+test('OIDC session: static token lifetime, native refresh and local revocation', { skip: SKIP_PORTABLE, timeout: 90000 }, async (t) => {
   const dirs = coreOnlyDirs()
-  let pb, stream
+  let pb
   t.after(() => {
-    stream?.close()
     pb?.stop()
     pb?.cleanup()
     dirs.cleanup()
   })
-  // This route exists ONLY in a throwaway copy of the core hooks. It does
-  // not model an OIDC login or bypass any real app authentication flow.
+  // A superuser-only mint route, ONLY in a throwaway copy of the core hooks.
   writeFileSync(join(dirs.hooks, 'test_static_auth.pb.js'), [
     'routerAdd("POST", "/api/test/static-auth", (e) => {',
     '  const r = e.app.findAuthRecordByEmail("users", "admin@example.com")',
     '  return e.json(200, { token: r.newStaticAuthToken(' + seconds * 1000000000 + '), id: r.id })',
     '}, $apis.requireSuperuserAuth())',
   ].join('\n'))
-  t.diagnostic('Pinned runtime: ' + PIN.PB_VERSION + '; configured runtime: ' + (PB_BIN || PB_IMAGE))
   pb = await startPocketBase({
     hooksDir: dirs.hooks, migrationsDir: dirs.migrations,
     env: testEnv({ AUTH_MFA: 'off', AUTH_METHODS: 'password', AUTH_SESSION_HOURS: '8' }),
@@ -67,22 +56,6 @@ test('OIDC feasibility: static token lifetime, native refresh, file grant, live 
       assert.ok(refresh.status >= 400 && refresh.status < 500, 'expected deliberate client rejection, not server error')
     }
   })
-  await t.test('file token cannot extend originating expiry (issuance check only)', { skip: !strictChannels }, async () => {
-    const f = await pb.api('POST', '/api/files/token', {}, token)
-    if (f.status < 300) {
-      assert.ok(f.json?.token)
-      assert.ok(claim(f.json.token).exp <= deadline, 'file token outlives static auth grant; protected-file use needs separate proof')
-    } else {
-      assert.ok(f.status >= 400 && f.status < 500)
-    }
-  })
-  const saw = (value) => stream.events.some((e) => e.data?.record?.full_name === value)
-  if (strictChannels) {
-    stream = await realtime(pb, token, ['users/' + id])
-    const before = 'static-token-before-expiry'
-    await pb.ok(pb.api('PATCH', path, { full_name: before }, pb.su))
-    assert.ok(await waitFor(() => saw(before)), 'positive control: authenticated realtime update must arrive before expiry')
-  }
   await sleep(Math.max(0, deadline * 1000 - Date.now()) + 1200)
   await t.test('expired static token cannot read or refresh native API', async () => {
     const read = await pb.api('GET', path, undefined, token)
@@ -94,13 +67,6 @@ test('OIDC feasibility: static token lifetime, native refresh, file grant, live 
       assert.ok(replacement.status >= 400 && replacement.status < 500, 'replacement bearer remains valid')
     }
   })
-  await t.test('already-open realtime stream stops exposing protected updates after expiry', { skip: !strictChannels }, async () => {
-    const after = 'static-token-after-expiry'
-    await pb.ok(pb.api('PATCH', path, { full_name: after }, pb.su))
-    assert.equal(await waitFor(() => saw(after)), false, 'expired subscription received a protected record')
-  })
-  stream?.close()
-  stream = null
   await t.test('ordinary password session remains renewable', async () => {
     const next = await pb.ok(pb.api('POST', users + '/auth-refresh', {}, local.token))
     assert.ok(claim(next.token).exp > deadline)

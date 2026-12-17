@@ -52,4 +52,4 @@ jobs:
       - name: Fetch the pinned binary
         run: echo "PB_BIN=$(scripts/fetch-pocketbase.sh)" >> "$GITHUB_ENV"
       - name: Package and run on the stock binary
-        run: node --test tests/portable.e2e.test.mjs tests/core.oidc-staging.test.mjs tests/core.oidc-live.test.mjs scripts/oidc-session-spike.mjs
+        run: node --test tests/portable.e2e.test.mjs tests/core.oidc-settings.test.mjs tests/core.oidc-live.test.mjs tests/core.oidc-session.test.mjs

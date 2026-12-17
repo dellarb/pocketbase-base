@@ -151,6 +151,19 @@ export function AccountAdmin() {
                             Restore
                           </button>
                         )}
+                        {!deleted && row.oidc_linked && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              if (window.confirm(`Unlink single sign-on for ${label}?\n\nTheir sessions end; they can link again after a local sign-in.`)) {
+                                void run(row.id, () => adminApi.unlinkOidc(row.id), 'Single sign-on unlinked; their sessions have been ended.')
+                              }
+                            }}
+                          >
+                            Unlink SSO
+                          </button>
+                        )}
                         {!deleted && (
                           <button
                             type="button"
@@ -254,7 +267,7 @@ function Status({ row }: { row: Account }) {
       </span>
     )
   }
-  return <span className="badge status-active">active</span>
+  return <span className="badge status-active" title={row.oidc_linked ? 'Single sign-on linked' : undefined}>active{row.oidc_linked ? ' · SSO' : ''}</span>
 }
 
 function InviteForm({ busy, onInvite }: { busy: boolean; onInvite: (email: string, name: string, role: Role) => Promise<void> }) {

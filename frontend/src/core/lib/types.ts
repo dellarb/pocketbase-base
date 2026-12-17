@@ -59,6 +59,8 @@ export interface Account {
   /** Present only for apps that opt into feature permissions. */
   feature_permissions?: FeaturePermissionAssignments
   deleted_at: string
+  /** An SSO identity is linked (core OIDC). */
+  oidc_linked?: boolean
   created: string
   updated: string
 }

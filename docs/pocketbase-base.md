@@ -168,6 +168,52 @@ password plus the allowlist, chosen to avoid a mail-dependent lock-out of `/_/`;
 `AUTH_METHODS`). With `off`, blocking `/_/` at the proxy and a strong password
 are the only other layers.
 
+**Single sign-on (OIDC, optional).** One generic OpenID Connect provider on
+top of PocketBase's native OAuth2 (`core_oidc*.js`, provider name `oidc` on
+`users`). Off unless `OIDC_ENABLED`. PocketBase exchanges the code and verifies
+the ID token (signature via JWKS, issuer, audience, expiry); the base adds:
+
+- **Trust is environment-only.** Issuer, client ID/secret, `OIDC_AUTO_LINK`
+  and `OIDC_TRUST_PROVIDER_MFA` come only from env; admins edit on/off,
+  display name, auto-redirect and SSO session length in Settings (env wins),
+  and a save applies at once. Discovery runs at boot and on save; every
+  endpoint it returns must be on the issuer's origin or in
+  `OIDC_TRUSTED_ORIGINS`. https only in production.
+- **Invite-only.** SSO never creates accounts. An identity reaches an account
+  through an existing link, or is linked by (a) `OIDC_AUTO_LINK=true` and a
+  provider-verified email equal to the account's, or (b) the user in Settings
+  after a **fresh local sign-in**: the sign-in request carries `oidcLink: true`
+  and gets a one-time 5-minute grant that `/api/app/oidc/start` consumes. A
+  session alone (stolen, left open) cannot link. One identity per account.
+- **One-time transaction.** `/api/app/oidc/start` stores state → {PKCE
+  challenge, nonce, link proof} for 10 minutes (`core_meta`, at most 5000
+  pending; rate-limited). A router middleware refuses an `oidc` code exchange
+  without a live transaction *before* PocketBase calls the token endpoint; the
+  auth hook consumes it once and checks nonce, audience/azp and timing again.
+- **Bounded session.** SSO sign-in returns a non-renewable token
+  (`newStaticAuthToken`, `OIDC_SESSION_MAX_MINUTES`, default 60); refresh
+  cannot extend it. When it ends the browser goes back through the provider
+  (automatically only if it was an SSO session); an explicit sign-out stops
+  automatic SSO in every tab until the next SSO sign-in. Sign-out is local
+  only (the provider session is not ended).
+- **MFA.** App MFA (`AUTH_MFA`) applies to SSO like any first factor, unless
+  `OIDC_TRUST_PROVIDER_MFA=true` (no `amr` check: the operator vouches for the
+  provider).
+- **Lifecycle.** Linking is audited (`oidc_link`) and mailed to the user, even
+  when MFA is still pending (the native finalizer commits the link before the
+  second factor). Unlink: the user in Settings, or an admin on the accounts
+  page (`oidc_unlink`); either ends all the user's sessions. A tombstone drops
+  the link so the person can be invited and link again. Changing issuer or
+  client ID removes every link at the next apply (`oidc_links_reset`).
+- **Failure modes.** Invalid OIDC env refuses to start. An unreachable provider
+  never does: SSO stays off (or keeps the endpoints discovered earlier for the
+  same provider), local sign-in works, a 5-minute cron retries, and admins see
+  the reason in Settings. Other OAuth2 providers configured in `/_/` block
+  OIDC from applying (reported, not overwritten).
+- **Secret at rest.** PocketBase stores the client secret in the `users`
+  collection options in the database, unencrypted: protect `data/` and
+  backups (see production.md).
+
 **Security fields are server-only.** `role`, `suspended`, `suspended_reason`,
 `deleted_at` cannot be set over REST by anyone (`@request.body.X:isset = false`
 in `updateRule`; PocketBase normalises the modifier forms `role+`, `+role`,
@@ -243,7 +289,8 @@ session/idle values (env or `app_config.sessionHours`/`idleMinutes`); malformed
 or a short bootstrap password; a bootstrap email that already has an account
 (without `BOOTSTRAP_RECOVERY=1`); a settings key that is set but not 32
 chars; an invalid ladder or `basePath`; users holding unlisted roles; a
-`ruleAtLeast()` rule whose minimum role is gone.
+`ruleAtLeast()` rule whose minimum role is gone; an invalid `OIDC_*` value or
+`OIDC_ENABLED=true` without issuer, client ID and secret.
 
 **`APP_ENV=production`** additionally requires an https `PB_PUBLIC_URL`,
 settings encryption, rate limits on, `SUPERUSER_IPS` (a list, or `any`) **and
@@ -277,6 +324,8 @@ without the marker, e.g. an app adopting the base), boot refuses unless
    (links under `basePath`). `_superusers`: token lifetime; OTP + MFA only when
    the resolved superuser MFA is on (set to `false` otherwise, so an old database converges).
    A stricter MFA policy than last boot rotates the covered accounts' tokens.
+   OIDC: discovery and the native provider applied (never fatal unless the
+   env is invalid).
 6. Bootstrap admin, once (refuses an existing account without `BOOTSTRAP_RECOVERY=1`).
 7. Log one summary line, starting `pocketbase-base <release>:`.
 
@@ -410,6 +459,13 @@ Written on 0.42, re-verified on 0.43.1 by the full suite (the version in `pocket
   whole body when adding `mfaId`.
 - Collection auth options (otp, mfa, templates) need
   `collection.unmarshalJSON(collection.marshalJSON())` before editing.
+- In `onRecordAuthRequest`, `e.next()` **throws** ("mfa required", after
+  writing the 401 `{mfaId}`) when a second factor is pending; code after it
+  runs only on success. OAuth2's native finalizer saves a new link *before*
+  that, so audit a link without relying on `e.next()` returning.
+- Native record-auth events have no `e.request`; read headers with
+  `e.requestInfo().headers` (snake_case names). A `routerUse` middleware may
+  read `e.requestInfo().body`; the handler still gets the body.
 
 ## 13. Decisions (short log)
 
@@ -446,6 +502,8 @@ Written on 0.42, re-verified on 0.43.1 by the full suite (the version in `pocket
 | One version pin: `pocketbase.version` | The Dockerfile cannot read a file in `FROM`, so it repeats the values and a test keeps them equal. Tests, CI and the fetch script read the file |
 | Portable path passes directories by flag, never defaults | A binary's default data/public directories differ between builds (the pinned image's defaults are `/pb_data` and `./pb_public`); explicit flags behave the same everywhere |
 | Feature permissions opt-in, exact-role, default deny; stored in a locked core collection synced at boot | A separate mechanism keeps account administration (`atLeast("admin")`) unchanged and lets an app grant one action to one user without inventing groups. Apps declaring no catalogue behave exactly as before; unknown keys fail closed everywhere |
+| OIDC trust settings env-only; linking needs a fresh local sign-in | An app admin must not be able to choose the identity provider or relax what its assertions may do (that would be account takeover and an MFA bypass for a role that cannot set passwords); a stolen session must not plant a lasting SSO identity. Presentation stays editable |
+| An unreachable OIDC provider never stops boot | Local sign-in must survive a provider outage; invalid env still refuses to start like every other setting |
 | No platform manifest in the repo | The app is a plain PocketBase app; whoever hosts it writes their own descriptor from the release tree |
 
 ## 14. Run it anywhere on a stock PocketBase

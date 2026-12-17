@@ -135,6 +135,8 @@ onBootstrap((e) => {
     { label: "*:requestOTP", maxRequests: 3, duration: 60 },
     { label: "*:requestPasswordReset", maxRequests: 3, duration: 60 },
     { label: "*:requestVerification", maxRequests: 3, duration: 60 },
+    // Unauthenticated, and each call stores a pending SSO transaction.
+    { label: "POST /api/app/oidc/start", maxRequests: 20, duration: 10 },
   ]
   const have = settings.rateLimits.rules.map((r) => r.label)
   const missing = extra.filter((r) => have.indexOf(r.label) === -1)
@@ -176,7 +178,9 @@ onBootstrap((e) => {
     "<p>The link and code expire in 10 minutes and work once.</p>\n")
   app.save(users)
 
-  require(__hooks + "/core_oidc_runtime.js").applyAtBoot(app)
+  // OIDC: invalid env refuses to start; an unreachable provider only leaves
+  // SSO off (retried by cron) so local sign-in always survives.
+  const oidcStatus = require(__hooks + "/core_oidc_runtime.js").applyAtBoot(app)
 
   // Superusers: same token lifetime; the emailed second factor is opt-in
   // (resolved on). Explicit off: a database that booted with it on
@@ -255,5 +259,5 @@ onBootstrap((e) => {
     " superuserMfa=" + cfg.superuserMfa + " smtp=" + (smtpReady ? (smtpEnv ? "env" : "settings") : "off") + " rateLimits=" + cfg.rateLimits +
     " env=" + cfg.appEnv + " session=" + cfg.sessionHours + "h idle=" + cfg.idleMinutes + "m" +
     " superuserIPs=" + (cfg.superuserIPs.join(",") || "any") + " proxyHeaders=" + (proxyHeaders.join(",") || "none") +
-    " encryption=" + (cfg.encrypted ? "on" : "off"))
+    " encryption=" + (cfg.encrypted ? "on" : "off") + " oidc=" + oidcStatus)
 })

@@ -27,6 +27,7 @@ export const adminApi = {
   restore: (user_id: string) => call('restore', { user_id }),
   remove: (user_id: string) => call('delete', { user_id }),
   purge: (user_id: string) => call('purge', { user_id }),
+  unlinkOidc: (user_id: string) => call('oidc-unlink', { user_id }),
 }
 
 export async function loadAccounts(deleted: boolean): Promise<Account[]> {

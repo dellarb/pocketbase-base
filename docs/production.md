@@ -54,6 +54,18 @@ Also choose:
 - `TRUSTED_PROXY_HEADERS`: see [Reverse proxy](#reverse-proxy).
 - First boot only: `BOOTSTRAP_ADMIN_*`, then remove them.
 
+- Single sign-on (optional): `OIDC_ENABLED=true`, `OIDC_ISSUER_URL` (https),
+  `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`; register
+  `PB_PUBLIC_URL/api/app/oidc/callback` at the provider. Decide
+  `OIDC_AUTO_LINK` (only for a provider whose `email_verified` you trust) and
+  `OIDC_TRUST_PROVIDER_MFA` (only if the provider enforces MFA for everyone who
+  can reach this app). If the provider's token or JWKS endpoints are on another
+  origin than the issuer, list it in `OIDC_TRUSTED_ORIGINS`. Keep at least one
+  local sign-in method: it is how users link, and how everyone gets in while
+  the provider is down. Changing issuer or client ID later unlinks everyone.
+  The client secret ends up in the database (PocketBase's `users` options), so
+  it is in every backup. See the manual §4.
+
 Host wiring is literal in `docker-compose.yml` (published port, image tag):
 Compose cannot interpolate `${...}` from `env_file`, so a value placed in
 `app.env` would be silently ignored. Only `PUID`/`PGID` still interpolate, from
