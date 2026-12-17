@@ -1,0 +1,109 @@
+// Opt-in feasibility spike for pbb_oidc.md G3/G5. No production hooks.
+// Run: PB_BIN=/path/to/pocketbase node --test scripts/oidc-session-spike.mjs
+// A Docker image can also be used through the normal harness.
+// Deliberately fails rather than claiming OIDC is safe if a boundary is missing.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { coreOnlyDirs, startPocketBase, testEnv, realtime, sleep, PIN, PB_BIN, PB_IMAGE } from '../tests/harness.mjs'
+
+const seconds = 15
+const claim = (token) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
+const users = '/api/collections/users'
+const waitFor = async (predicate, ms = 3000) => {
+  const until = Date.now() + ms
+  while (!predicate() && Date.now() < until) await sleep(50)
+  return predicate()
+}
+
+test('OIDC feasibility: static token lifetime, native refresh, file grant, live realtime and local revocation', { timeout: 90000 }, async (t) => {
+  const dirs = coreOnlyDirs()
+  let pb, stream
+  t.after(() => {
+    stream?.close()
+    pb?.stop()
+    pb?.cleanup()
+    dirs.cleanup()
+  })
+  // This route exists ONLY in a throwaway copy of the core hooks. It does
+  // not model an OIDC login or bypass any real app authentication flow.
+  writeFileSync(join(dirs.hooks, 'test_static_auth.pb.js'), [
+    'routerAdd("POST", "/api/test/static-auth", (e) => {',
+    '  const r = e.app.findAuthRecordByEmail("users", "admin@example.com")',
+    '  return e.json(200, { token: r.newStaticAuthToken(' + seconds * 1000000000 + '), id: r.id })',
+    '}, $apis.requireSuperuserAuth())',
+  ].join('\n'))
+  t.diagnostic('Pinned runtime: ' + PIN.PB_VERSION + '; configured runtime: ' + (PB_BIN || PB_IMAGE))
+  pb = await startPocketBase({
+    hooksDir: dirs.hooks, migrationsDir: dirs.migrations,
+    env: testEnv({ AUTH_MFA: 'off', AUTH_METHODS: 'password', AUTH_SESSION_HOURS: '8' }),
+  })
+  assert.ok(pb.su, 'test harness requires independent superuser authentication')
+  const local = await pb.ok(pb.api('POST', users + '/auth-with-password', {
+    identity: 'admin@example.com', password: 'admin-password-1',
+  }))
+  assert.ok(claim(local.token).exp * 1000 > Date.now() + seconds * 1000)
+  const issue = () => pb.ok(pb.api('POST', '/api/test/static-auth', {}, pb.su))
+  assert.ok((await pb.api('POST', '/api/test/static-auth', {}, local.token)).status >= 400,
+    'temporary mint route must not be available to app admins')
+  const started = Date.now()
+  const { token, id } = await issue()
+  const deadline = claim(token).exp
+  assert.ok(deadline * 1000 <= started + (seconds + 2) * 1000, 'static token duration must be bounded')
+  assert.ok(deadline * 1000 > Date.now(), 'fresh token already expired')
+  const path = users + '/records/' + id
+  assert.equal((await pb.api('GET', path, undefined, token)).status, 200)
+  const refresh = await pb.api('POST', users + '/auth-refresh', {}, token)
+  await t.test('native refresh cannot extend static expiry', () => {
+    if (refresh.status < 300) {
+      assert.ok(refresh.json?.token, 'successful refresh must return token')
+      assert.ok(claim(refresh.json.token).exp <= deadline, 'refresh extends original expiry')
+    } else {
+      assert.ok(refresh.status >= 400 && refresh.status < 500, 'expected deliberate client rejection, not server error')
+    }
+  })
+  await t.test('file token cannot extend originating expiry (issuance check only)', async () => {
+    const f = await pb.api('POST', '/api/files/token', {}, token)
+    if (f.status < 300) {
+      assert.ok(f.json?.token)
+      assert.ok(claim(f.json.token).exp <= deadline, 'file token outlives static auth grant; protected-file use needs separate proof')
+    } else {
+      assert.ok(f.status >= 400 && f.status < 500)
+    }
+  })
+  stream = await realtime(pb, token, ['users/' + id])
+  const before = 'static-token-before-expiry'
+  await pb.ok(pb.api('PATCH', path, { full_name: before }, pb.su))
+  const saw = (value) => stream.events.some((e) => e.data?.record?.full_name === value)
+  assert.ok(await waitFor(() => saw(before)), 'positive control: authenticated realtime update must arrive before expiry')
+  await sleep(Math.max(0, deadline * 1000 - Date.now()) + 1200)
+  await t.test('expired static token cannot read or refresh native API', async () => {
+    const read = await pb.api('GET', path, undefined, token)
+    const renew = await pb.api('POST', users + '/auth-refresh', {}, token)
+    assert.ok(read.status >= 400 && read.status < 500, 'expired bearer can read record')
+    assert.ok(renew.status >= 400 && renew.status < 500, 'expired bearer can refresh')
+    if (refresh.status < 300) {
+      const replacement = await pb.api('GET', path, undefined, refresh.json.token)
+      assert.ok(replacement.status >= 400 && replacement.status < 500, 'replacement bearer remains valid')
+    }
+  })
+  await t.test('already-open realtime stream stops exposing protected updates after expiry', async () => {
+    const after = 'static-token-after-expiry'
+    await pb.ok(pb.api('PATCH', path, { full_name: after }, pb.su))
+    assert.equal(await waitFor(() => saw(after)), false, 'expired subscription received a protected record')
+  })
+  stream.close()
+  stream = null
+  await t.test('ordinary password session remains renewable', async () => {
+    const next = await pb.ok(pb.api('POST', users + '/auth-refresh', {}, local.token))
+    assert.ok(claim(next.token).exp > deadline)
+  })
+  await t.test('local suspension invalidates a fresh static token', async () => {
+    const fresh = await issue()
+    assert.equal((await pb.api('GET', path, undefined, fresh.token)).status, 200)
+    await pb.ok(pb.api('PATCH', path, { suspended: true }, pb.su))
+    const denied = await pb.api('GET', path, undefined, fresh.token)
+    assert.ok(denied.status >= 400 && denied.status < 500)
+  })
+})
