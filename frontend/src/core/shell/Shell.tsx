@@ -125,6 +125,15 @@ function UserMenu() {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
     }
     function onKey(e: KeyboardEvent) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = Array.from(rootRef.current?.querySelectorAll<HTMLButtonElement>('.menu .menu-item') ?? [])
+        if (!items.length) return
+        e.preventDefault()
+        const i = items.indexOf(document.activeElement as HTMLButtonElement)
+        const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1)
+        items[next].focus()
+        return
+      }
       if (e.key === 'Escape') {
         setOpen(false)
         rootRef.current?.querySelector<HTMLButtonElement>('.user-trigger')?.focus()

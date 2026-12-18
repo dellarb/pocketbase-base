@@ -29,6 +29,14 @@
   --ok-tint: #e5f5ec;
   --warn: #7a5300;
   --warn-tint: #fff3d6;
+  --danger-ink: #7b1425;
+  --danger-line: #e1a6af;
+  --ok-ink: #0a5527;
+  --warn-ink: #5c3f00;
+  --warn-line: #e3c47a;
+  --neutral-tint: #ececf3;
+  --neutral-tint-2: #f6f6fa;
+  --selection: #c9c9f2;
 
   --font: system-ui, -apple-system, 'Segoe UI', sans-serif;
 
@@ -54,11 +62,11 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 ::selection {
-  background: #c9c9f2;
+  background: var(--selection);
   color: var(--ink);
 }
 
@@ -258,7 +266,7 @@ td.actions button:hover:not(:disabled) {
 .btn-danger,
 button.danger {
   color: var(--danger);
-  border-color: #e1a6af;
+  border-color: var(--danger-line);
   background: var(--surface);
 }
 .btn-danger:hover:not(:disabled),
@@ -339,11 +347,11 @@ td.actions button {
 }
 .notice-error {
   background: var(--danger-tint);
-  color: #7b1425;
+  color: var(--danger-ink);
 }
 .notice-ok {
   background: var(--ok-tint);
-  color: #0a5527;
+  color: var(--ok-ink);
 }
 .notice-info {
   background: var(--accent-tint);
@@ -365,25 +373,25 @@ td.actions button {
   font-weight: 700;
   line-height: 1.5;
   white-space: nowrap;
-  background: #ececf3;
+  background: var(--neutral-tint);
   color: var(--ink-2);
 }
 
 /* Roles and account states (also used by the admin tables). */
 .tone-admin,
-.badge.role-admin { background: var(--danger-tint); color: #7b1425; }
+.badge.role-admin { background: var(--danger-tint); color: var(--danger-ink); }
 .tone-user,
 .badge.role-user,
-.tone-neutral { background: #ececf3; color: var(--ink-2); }
+.tone-neutral { background: var(--neutral-tint); color: var(--ink-2); }
 .badge.status-active,
 .badge.role-invite_created { background: var(--ok-tint); color: var(--ok); }
 .badge.status-invited { background: var(--warn-tint); color: var(--warn); }
 .badge.status-suspended,
 .badge.role-suspended,
-.badge.role-deleted { background: var(--danger-tint); color: #7b1425; }
+.badge.role-deleted { background: var(--danger-tint); color: var(--danger-ink); }
 .badge.status-deleted,
 .badge.role-purged,
-.badge.role-invite_revoked { background: #ececf3; color: var(--ink-2); }
+.badge.role-invite_revoked { background: var(--neutral-tint); color: var(--ink-2); }
 .badge.role-role_changed,
 .badge.role-reinstated,
 .badge.role-restored { background: var(--accent-tint); color: var(--brand); }
@@ -415,14 +423,14 @@ td.actions button {
 .boot {
   display: grid;
   place-items: center;
-  min-height: 100vh;
+  min-height: 100dvh;
   color: var(--ink-3);
 }
 
 .shell {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .skip-link {
@@ -449,7 +457,7 @@ td.actions button {
 .sidebar {
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--brand-deep);
@@ -775,7 +783,7 @@ td.actions button {
   margin-bottom: 1.25rem;
   padding: 0.85rem 1rem;
   background: var(--warn-tint);
-  color: #5c3f00;
+  color: var(--warn-ink);
   border-radius: var(--radius-sm);
 }
 
@@ -808,7 +816,7 @@ td.actions button {
 .skeleton-row {
   height: 3rem;
   border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, #ececf3 25%, #f6f6fa 50%, #ececf3 75%);
+  background: linear-gradient(90deg, var(--neutral-tint) 25%, var(--neutral-tint-2) 50%, var(--neutral-tint) 75%);
   background-size: 300% 100%;
   animation: shimmer 1.4s linear infinite;
 }
@@ -893,7 +901,7 @@ td.actions button {
 }
 .filter-chip.tone-flag[aria-pressed='true'] {
   background: var(--warn-tint);
-  border-color: #e3c47a;
+  border-color: var(--warn-line);
   color: var(--warn);
 }
 .filter-count {
@@ -1034,7 +1042,7 @@ td.num {
   gap: 1rem;
 }
 .danger-zone {
-  border-color: #e9c3c9;
+  border-color: var(--danger-line);
   align-items: start;
 }
 .danger-zone > .btn,
@@ -1104,7 +1112,17 @@ form.inline label {
   font-weight: 700;
 }
 td.actions {
-  white-space: nowrap;
+  white-space: normal;
+}
+td.actions button {
+  min-height: 2.25rem;
+  margin-block: 0.2rem;
+}
+.perm-row {
+  display: block;
+}
+.break-all {
+  word-break: break-all;
 }
 td.actions > * {
   margin-right: 0.4rem;
@@ -1131,7 +1149,7 @@ ul.audit {
 /* --- Auth ---------------------------------------------------------------- */
 
 .auth {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -1371,6 +1389,10 @@ ul.audit {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  .skeleton-row {
+    animation: none;
+    background: var(--neutral-tint);
+  }
 }
 
 /* ==========================================================================
@@ -1413,13 +1435,13 @@ ul.audit {
 }
 .pill-ok {
   background: var(--ok-tint);
-  color: #0a5527;
+  color: var(--ok-ink);
   /* The brand green, so a confirmation reads as an affirmation not an alert. */
   box-shadow: var(--shadow-pop), inset 0 0 0 1px rgb(10 109 51 / 0.18);
 }
 .pill-error {
   background: var(--danger-tint);
-  color: #7b1425;
+  color: var(--danger-ink);
   box-shadow: var(--shadow-pop), inset 0 0 0 1px rgb(162 34 55 / 0.18);
 }
 .pill-info {

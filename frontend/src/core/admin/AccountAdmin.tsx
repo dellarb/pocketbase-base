@@ -64,7 +64,7 @@ export function AccountAdmin() {
         <Notice tone="info">
           <p>If the email does not arrive, send this one-time link to the person directly:</p>
           <p>
-            <code className="small" style={{ wordBreak: 'break-all' }}>{link}</code>
+            <code className="small break-all">{link}</code>
           </p>
         </Notice>
       )}
@@ -240,7 +240,7 @@ function FeaturePermissions({ row, busy, onChange }: {
       <fieldset disabled={busy}>
         <legend>Direct grants</legend>
         {assignments.catalogue.map(p => (
-          <label key={p.key} style={{ display: 'block' }}>
+          <label key={p.key} className="perm-row">
             <input type="checkbox" checked={assignments.direct.includes(p.key)}
               onChange={e => { void onChange(p.key, e.target.checked) }} />{' '}
             {p.label}{assignments.role.includes(p.key) && <span className="muted small"> (also from role)</span>}
