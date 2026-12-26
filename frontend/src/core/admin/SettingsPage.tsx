@@ -27,7 +27,7 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" lead="Your own details and sign-in." />
+      <PageHeader title="Account settings" lead="Manage your profile and how you sign in." />
       <div className="settings">
         <ProfileForm profile={profile} onSaved={onSaved} />
         {hasPassword && <PasswordForm profile={profile} />}
@@ -35,10 +35,12 @@ export function SettingsPage() {
         {atLeast('admin') && <OidcSettings />}
         <section className="panel" aria-labelledby="about-h">
           <h2 id="about-h">About</h2>
-          <p><strong>Application version:</strong> {__APP_VERSION__}</p>
-          <p><strong>Foundation version:</strong> {config.pbbVersion || 'Unknown'}</p>
-          <p><strong>PocketBase target:</strong> {__PB_TARGET_VERSION__}</p>
-          <p><strong>Frontend build:</strong> {CURRENT_BUILD}</p>
+          <dl className="facts">
+            <dt>Application version</dt><dd>{__APP_VERSION__}</dd>
+            <dt>Foundation version</dt><dd>{config.pbbVersion || 'Unknown'}</dd>
+            <dt>PocketBase target</dt><dd>{__PB_TARGET_VERSION__}</dd>
+            <dt>Frontend build</dt><dd>{CURRENT_BUILD}</dd>
+          </dl>
         </section>
       </div>
     </>

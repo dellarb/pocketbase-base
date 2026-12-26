@@ -2,6 +2,7 @@
 import { Link } from 'react-router'
 import { useAppName } from '../../core/lib/appName'
 import { useSession } from '../../core/lib/session'
+import { Icon } from '../../core/ui/Icon'
 import { PageHeader } from '../../core/ui/Parts'
 
 export function HomePage() {
@@ -13,24 +14,27 @@ export function HomePage() {
         title={`Hello, ${profile.full_name || profile.email}`}
         lead={`You’re signed in to ${name} as ${roleLabel(profile.role)}.`}
       />
-      <section className="panel">
-        <h2>Get started</h2>
-        <ul>
-          {atLeast('user') && (
-            <li>
-              <Link to="/notes">Notes</Link>: the starter’s example feature, for any signed-in user.
-            </li>
-          )}
-          {atLeast('admin') && (
-            <li>
-              <Link to="/accounts">Accounts</Link>: invite people and manage roles.
-            </li>
-          )}
-          <li>
-            <Link to="/settings">Settings</Link>: your profile and password.
-          </li>
-        </ul>
-      </section>
+      <nav className="shortcuts" aria-label="Quick links">
+        {atLeast('user') && (
+          <Link to="/notes">
+            <Icon name="table" />
+            <span><strong>Notes</strong>Read and share notes with other users.</span>
+            <Icon name="chevronRight" />
+          </Link>
+        )}
+        {atLeast('admin') && (
+          <Link to="/accounts">
+            <Icon name="users" />
+            <span><strong>Accounts</strong>Invite people and manage access.</span>
+            <Icon name="chevronRight" />
+          </Link>
+        )}
+        <Link to="/settings">
+          <Icon name="settings" />
+          <span><strong>Account settings</strong>Manage your profile and sign-in options.</span>
+          <Icon name="chevronRight" />
+        </Link>
+      </nav>
     </>
   )
 }

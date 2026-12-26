@@ -6,7 +6,6 @@ export function AuthLayout({ title, lead, children }: { title: string; lead?: st
   const name = useAppName()
   return (
     <div className="auth">
-      <div className="brand-stripe" aria-hidden="true" />
       <main className="auth-card">
         <div className="auth-brand">
           <span className="brand-mark">

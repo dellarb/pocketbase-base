@@ -14,7 +14,7 @@ import { PillRegion } from '../ui/Pill'
 
 /**
  * The signed-in frame: sidebar (icon rail on tablets, bottom bar on phones),
- * top bar with the user menu, and the routed page. CORE FILE; the nav comes
+ * account pop-up, and the routed page. CORE FILE; the nav comes
  * from app.config.ts, filtered by the server's role ladder.
  */
 export function Shell() {
@@ -54,7 +54,6 @@ export function Shell() {
       </a>
 
       <aside className="sidebar">
-        <div className="brand-stripe" aria-hidden="true" />
         <NavLink to="/" className="brand" aria-label={`${name} home`}>
           <span className="brand-mark">
             <img src={app.logo} alt="" width={40} height={40} />
@@ -72,14 +71,10 @@ export function Shell() {
             </NavLink>
           ))}
         </nav>
+        <UserMenu />
       </aside>
 
       <div className="shell-main">
-        <div className="topbar">
-          <span />
-          <UserMenu />
-        </div>
-
         <main id="main" ref={mainRef} tabIndex={-1} className="page">
           {/* A page that throws keeps the shell; navigating away clears it. */}
           <ErrorBoundary key={pathname}>
@@ -87,17 +82,6 @@ export function Shell() {
           </ErrorBoundary>
         </main>
       </div>
-
-      {items.length > 1 && (
-        <nav className="bottom-nav" aria-label="Main">
-          {items.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className="bottom-link">
-              <Icon name={n.icon} />
-              <span>{n.label}</span>
-            </NavLink>
-          ))}
-        </nav>
-      )}
 
       <PillRegion messages={pills.messages} onDismiss={pills.dismiss} />
     </div>
@@ -121,7 +105,8 @@ function UserMenu() {
 
   useEffect(() => {
     if (!open) return
-    function onDown(e: MouseEvent) {
+    rootRef.current?.querySelector<HTMLButtonElement>('.menu-item')?.focus()
+    function closeIfOutside(e: Event) {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
     }
     function onKey(e: KeyboardEvent) {
@@ -139,16 +124,19 @@ function UserMenu() {
         rootRef.current?.querySelector<HTMLButtonElement>('.user-trigger')?.focus()
       }
     }
-    document.addEventListener('mousedown', onDown)
+    document.addEventListener('pointerdown', closeIfOutside)
+    document.addEventListener('focusin', closeIfOutside)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('pointerdown', closeIfOutside)
+      document.removeEventListener('focusin', closeIfOutside)
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
 
   function go(to: string) {
     setOpen(false)
+    if (pathname === to) rootRef.current?.querySelector<HTMLButtonElement>('.user-trigger')?.focus()
     navigate(to)
   }
 
@@ -162,7 +150,14 @@ function UserMenu() {
         type="button"
         className="user-trigger"
         aria-expanded={open}
-        aria-haspopup="true"
+        aria-label={`Account, ${name}, ${roleLabel(profile.role)}`}
+        aria-controls={open ? 'account-options' : undefined}
+        onKeyDown={(e) => {
+          if (!open && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault()
+            setOpen(true)
+          }
+        }}
         onClick={() => setOpen(!open)}
       >
         <span className="avatar avatar-sm avatar-plain" aria-hidden="true">
@@ -172,11 +167,12 @@ function UserMenu() {
           <span className="user-name">{name}</span>
           <span className="user-role">{roleLabel(profile.role)}</span>
         </span>
+        <span className="account-label">Account</span>
         <Icon name="chevronDown" size={16} />
       </button>
 
       {open && (
-        <div className="menu" role="group" aria-label="Account">
+        <div id="account-options" className="menu" role="group" aria-label="Account">
           <div className="menu-head">
             <strong>{name}</strong>
             <span className="muted small">{profile.email}</span>
@@ -189,10 +185,10 @@ function UserMenu() {
           {atLeast('admin') && (
             <>
               <div className="menu-section" role="presentation">
-                Admin
+                Administration
               </div>
               <button type="button" className={itemClass('/accounts')} onClick={() => go('/accounts')}>
-                <Icon name="key" size={18} />
+                <Icon name="users" size={18} />
                 Accounts
               </button>
             </>

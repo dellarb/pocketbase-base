@@ -14,3 +14,21 @@
 .note + .note { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
 .note h3 { margin: 0 0 0.25rem; font-size: 1rem; }
 .note p { margin: 0 0 0.25rem; white-space: pre-wrap; }
+
+.shortcuts {
+  max-width: 42rem;
+  border-top: 1px solid var(--line-strong);
+}
+.shortcuts a {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.125rem 0.5rem;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+.shortcuts a:hover { background: var(--accent-tint); }
+.shortcuts strong { display: block; color: var(--ink); font-size: 1.0625rem; }

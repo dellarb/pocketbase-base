@@ -91,6 +91,17 @@ core file downstream.
 | Business logic, schema | `app_*.pb.js`, migrations from `1710000000`, `src/app/**` | — |
 | Granular per-action permissions | `app_config.js` `permissions` (catalogue) and `permissions: [...]` on ladder entries (role presets); enforce with `core_permissions.js` `requirePermission`/`hasPermission` or `ruleHasPermission` in a migration (see "Optional granular feature permissions") | none (off) |
 
+### Signed-in navigation
+
+The core shell keeps the account button at the foot of the sidebar, below
+the app links. Tablets use an icon rail. On phones the same navigation becomes
+a bottom bar with Account on the left, even if Home is the only page link.
+The button opens Account settings, Accounts under Administration (admins only)
+and Sign out. Arrow keys move between actions and Escape returns to the button.
+Apps supply navigation through `app.nav` and can override `--nav-ink`,
+`--nav-muted`, `--nav-hover` and `--nav-line` alongside `--brand-deep`.
+Home and Notes remain replaceable starter pages.
+
 ## 4. Authentication
 
 All native PocketBase. No custom auth code paths.

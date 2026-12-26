@@ -13,7 +13,7 @@
   --line-strong: #c4c4d6;
   --ink: #1c1c3c;
   --ink-2: #4d4d6d;
-  --ink-3: #6a6a87;
+  --ink-3: #60607c;
 
   /* Brand + state. */
   --brand: #1f2937;
@@ -47,7 +47,10 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   --sidebar-w: 15rem;
-  --topbar-h: 4rem;
+  --nav-ink: #fff;
+  --nav-muted: #cbd5e1;
+  --nav-hover: rgb(255 255 255 / 0.1);
+  --nav-line: rgb(255 255 255 / 0.18);
 
   font: 400 1rem/1.55 var(--font);
   color: var(--ink);
@@ -169,6 +172,7 @@ textarea {
   font: inherit;
   color: inherit;
   width: 100%;
+  min-width: 0;
   min-height: 2.75rem;
   padding: 0.55rem 0.75rem;
   border: 1px solid var(--line-strong);
@@ -241,7 +245,7 @@ td.actions button,
   color: var(--ink);
   font-weight: 650;
   text-decoration: none;
-  white-space: nowrap;
+  white-space: normal;
   transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), transform 0.1s var(--ease);
 }
 .btn:hover:not(:disabled),
@@ -292,6 +296,7 @@ td.actions button {
 .btn-link {
   background: none;
   border: none;
+  min-height: 2.75rem;
   padding: 0.25rem 0;
   color: var(--accent);
   font-weight: 650;
@@ -372,7 +377,7 @@ td.actions button {
   font-size: 0.8125rem;
   font-weight: 700;
   line-height: 1.5;
-  white-space: nowrap;
+  max-width: 100%;
   background: var(--neutral-tint);
   color: var(--ink-2);
 }
@@ -405,12 +410,12 @@ td.actions button {
   font-weight: 800;
   letter-spacing: 0.02em;
   background: var(--brand);
-  color: #fff;
+  color: var(--accent-ink);
   user-select: none;
 }
 .avatar-plain {
   background: var(--brand);
-  color: #fff;
+  color: var(--accent-ink);
 }
 .avatar-sm { width: 2rem; height: 2rem; font-size: 0.75rem; }
 .avatar-md { width: 2.5rem; height: 2.5rem; font-size: 0.875rem; }
@@ -449,30 +454,26 @@ td.actions button {
   top: 0.75rem;
 }
 
-.brand-stripe {
-  height: 5px;
-  background: var(--brand);
-}
-
 .sidebar {
   position: sticky;
   top: 0;
   height: 100dvh;
+  z-index: 25;
   display: flex;
   flex-direction: column;
   background: var(--brand-deep);
-  color: #e4e4f5;
+  color: var(--nav-ink);
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   padding: 1.25rem 1.25rem 1rem;
-  color: #fff;
+  color: var(--nav-ink);
   text-decoration: none;
 }
 .brand:hover {
-  color: #fff;
+  color: var(--nav-ink);
 }
 .brand-mark {
   display: grid;
@@ -487,8 +488,16 @@ td.actions button {
   object-fit: contain;
 }
 .brand-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: grid;
   line-height: 1.15;
+}
+.brand-text strong,
+.brand-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .brand-text strong {
   font-size: 1.125rem;
@@ -496,10 +505,12 @@ td.actions button {
 }
 .brand-text span {
   font-size: 0.8125rem;
-  color: #b9b9de;
+  color: var(--nav-muted);
 }
 
 .side-nav {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   display: grid;
   gap: 0.2rem;
   padding: 0.5rem 0.75rem;
@@ -511,38 +522,25 @@ td.actions button {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius-sm);
-  color: #d4d4ee;
+  color: var(--nav-muted);
   font-weight: 650;
   text-decoration: none;
   transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
 }
 .side-link:hover {
-  background: rgb(255 255 255 / 0.08);
-  color: #fff;
+  background: var(--nav-hover);
+  color: var(--nav-ink);
 }
 .side-link.active {
-  background: #fff;
+  background: var(--nav-ink);
   color: var(--brand);
 }
 .sidebar :focus-visible {
-  outline-color: #fff;
+  outline-color: var(--nav-ink);
 }
 
 .shell-main {
   min-width: 0;
-}
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  height: var(--topbar-h);
-  padding: 0 2rem;
-  background: rgb(255 255 255 / 0.94);
-  border-bottom: 1px solid var(--line);
 }
 .search-trigger {
   display: flex;
@@ -568,6 +566,9 @@ td.actions button {
   flex: 1;
 }
 
+.page, .auth-card, .boot {
+  overflow-wrap: anywhere;
+}
 .page {
   max-width: 76rem;
   margin: 0 auto;
@@ -578,54 +579,76 @@ td.actions button {
 /* User menu */
 .user-menu {
   position: relative;
+  margin-top: auto;
+  padding: 0.75rem;
+  border-top: 1px solid var(--nav-line);
 }
 .user-trigger {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 0.65rem;
-  min-height: 2.75rem;
-  padding: 0.25rem 0.6rem 0.25rem 0.35rem;
-  border: 1px solid transparent;
-  border-radius: 999px;
+  min-height: 3.5rem;
+  padding: 0.5rem;
+  border: none;
+  border-radius: var(--radius-sm);
   background: none;
-  color: var(--ink);
+  color: var(--nav-ink);
   text-align: left;
-  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.user-trigger .avatar {
+  background: var(--nav-muted);
+  color: var(--brand-deep);
 }
 .user-trigger:hover,
 .user-trigger[aria-expanded='true'] {
-  background: var(--accent-tint);
-  border-color: var(--line);
+  background: var(--nav-hover);
+}
+.user-trigger[aria-expanded='false'] > svg {
+  transform: rotate(180deg);
 }
 .user-trigger-text {
+  flex: 1;
+  min-width: 0;
   display: grid;
+  gap: 0.2rem;
   line-height: 1.2;
 }
-.user-name {
-  font-weight: 700;
-  font-size: 0.9375rem;
-  max-width: 12rem;
+.account-label {
+  display: none;
+}
+.user-name,
+.user-role {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.user-name {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
 .user-role {
-  font-size: 0.75rem;
-  color: var(--ink-3);
-  text-transform: capitalize;
+  font-size: 0.8125rem;
+  color: var(--nav-muted);
 }
 .menu {
   position: absolute;
-  right: 0;
-  top: calc(100% + 0.5rem);
-  z-index: 30;
-  width: 17rem;
+  left: 0.75rem;
+  bottom: 100%;
+  width: min(18rem, 100vw - 1.5rem);
+  max-height: calc(100dvh - 6rem - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.4rem;
+  color: var(--ink);
   background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: var(--shadow-pop);
+  transform-origin: bottom left;
   animation: pop 0.16s var(--ease);
+}
+.menu :focus-visible {
+  outline-color: var(--focus);
 }
 .menu-head {
   display: grid;
@@ -679,7 +702,7 @@ td.actions button {
 @keyframes pop {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(4px) scale(0.98);
   }
 }
 
@@ -737,7 +760,6 @@ td.actions button {
   border-radius: var(--radius);
   padding: 1.5rem;
   margin-bottom: 1.25rem;
-  box-shadow: var(--shadow-1);
 }
 .panel > h2,
 .panel-head {
@@ -745,6 +767,7 @@ td.actions button {
 }
 .panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 1rem;
@@ -864,7 +887,7 @@ td.actions button {
 }
 .seg button[aria-pressed='true'] {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-ink);
 }
 
 .filter-row {
@@ -894,10 +917,10 @@ td.actions button {
 .filter-chip[aria-pressed='true'] {
   background: var(--brand);
   border-color: var(--brand);
-  color: #fff;
+  color: var(--accent-ink);
 }
 .filter-chip[aria-pressed='true'] .chip-dot {
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 2px var(--accent-ink);
 }
 .filter-chip.tone-flag[aria-pressed='true'] {
   background: var(--warn-tint);
@@ -1082,7 +1105,7 @@ td.num {
 }
 .settings .panel {
   margin-bottom: 0;
-  scroll-margin-top: calc(var(--topbar-h) + 1rem);
+  scroll-margin-top: 1rem;
 }
 .profile-id {
   display: flex;
@@ -1098,10 +1121,59 @@ td.num {
   gap: 0.15rem;
 }
 
-/* Legacy admin pieces (invite form, account table, audit list). */
+/* Keep account actions beside their owner, including in the compact layout. */
+.confirmation {
+  width: min(26rem, 100% - 2rem);
+  padding: 1.5rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: none;
+  border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+  overflow-wrap: anywhere;
+}
+.confirmation::backdrop {
+  background: color-mix(in srgb, var(--brand-deep) 55%, transparent);
+}
+.confirmation p { margin: 0; color: var(--ink-2); }
+.confirmation .row { justify-content: flex-end; }
+.account-list th, .account-list td { padding-inline: 0.625rem; }
+.account-list td:nth-child(4) { min-width: 9rem; }
+.account-list select { max-width: 14rem; }
+.account-list summary { padding-block: 0.5rem; cursor: pointer; }
+.account-list fieldset { min-width: 0; }
+.account-list .actions button.danger { color: var(--danger); border-color: var(--danger-line); }
+.account-table { container-type: inline-size; }
+@container (max-width: 50rem) {
+  .account-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .account-list, .account-list tbody { display: block; }
+  .account-list tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    padding: 1rem;
+  }
+  .account-list tr + tr { border-top: 1px solid var(--line); }
+  .account-list tr td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .account-list .self { background: var(--surface-2); }
+  .account-list .actions button { min-height: 2.75rem; margin-right: 0.25rem; }
+  .account-list td:nth-child(2) { color: var(--ink-2); }
+  .account-list td:nth-child(4) { margin-top: 0.25rem; min-width: 0; }
+}
+
 form.inline {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: 0.9rem;
   align-items: end;
 }
@@ -1146,6 +1218,18 @@ ul.audit {
   font-size: 0.9375rem;
 }
 
+.auth-card p:last-child { margin-bottom: 0; }
+.auth-card .btn-link { text-align: left; }
+.auth-card input[autocomplete="one-time-code"] {
+  font-size: 1.25rem;
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+}
+.form-stack, .settings, .field, form.inline label { min-width: 0; }
+.form-stack, .settings { grid-template-columns: minmax(0, 1fr); }
+ul.audit li + li { border-top: 1px solid var(--line); padding-top: 0.6rem; }
+ul.audit .muted { font-variant-numeric: tabular-nums; }
+
 /* --- Auth ---------------------------------------------------------------- */
 
 .auth {
@@ -1156,10 +1240,9 @@ ul.audit {
 }
 .auth-card {
   width: min(26rem, calc(100vw - 2rem));
-  margin: 4rem auto;
-  padding: 2rem;
+  margin: clamp(1rem, 8dvh, 5rem) auto;
+  padding: clamp(1.125rem, 5vw, 2rem);
   background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: var(--shadow-pop);
 }
@@ -1185,14 +1268,11 @@ ul.audit {
   font-size: 1.5rem;
   margin-bottom: 1rem;
 }
-.auth-card .form-stack {
+.auth-card .lead {
   margin-bottom: 1rem;
 }
-
-/* --- Bottom nav (phones) ------------------------------------------------- */
-
-.bottom-nav {
-  display: none;
+.auth-card .form-stack {
+  margin-bottom: 0.75rem;
 }
 
 /* ==========================================================================
@@ -1223,6 +1303,13 @@ ul.audit {
     justify-content: center;
     padding-inline: 0;
   }
+  .user-trigger-text,
+  .user-trigger > svg {
+    display: none;
+  }
+  .user-trigger {
+    justify-content: center;
+  }
   .brand-text,
   .side-link span {
     position: absolute;
@@ -1252,64 +1339,95 @@ ul.audit {
 @media (max-width: 767px) {
   :root {
     --sidebar-w: 0rem;
-    --topbar-h: 3.75rem;
+    --phone-bar: calc(3.75rem + env(safe-area-inset-bottom));
   }
   .shell {
     grid-template-columns: minmax(0, 1fr);
   }
   .sidebar {
+    position: fixed;
+    inset: auto 0 0;
+    height: var(--phone-bar);
+    padding-bottom: env(safe-area-inset-bottom);
+    flex-direction: row;
+  }
+  .brand {
     display: none;
   }
-  .topbar {
-    padding: 0 0.75rem;
+  .user-menu {
+    order: -1;
+    flex: 0 0 min(25%, 6rem);
+    margin: 0;
+    padding: 0;
+    border: none;
   }
-  .search-trigger-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .side-nav {
+    display: flex;
+    flex: 1;
+    padding: 0;
+    gap: 0;
+    overflow-x: auto;
+  }
+  .side-link,
+  .user-trigger {
+    min-width: 0;
+    flex: 1 0 4rem;
+    height: 100%;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.25rem;
+    border-radius: 0;
+    font-size: 0.75rem;
+    font-weight: 650;
+  }
+  .side-link span,
+  .account-label {
+    display: block;
+    position: static;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    clip-path: none;
     white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
   }
-  .search-trigger kbd,
-  .user-trigger-text,
-  .user-trigger > svg {
-    display: none;
+  .user-trigger .avatar {
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 0.6875rem;
   }
+  .side-link.active {
+    background: var(--nav-hover);
+    color: var(--nav-ink);
+    box-shadow: inset 0 3px var(--nav-ink);
+  }
+  .side-link:focus-visible,
+  .user-trigger:focus-visible {
+    outline-offset: -3px;
+  }
+  .menu {
+    bottom: calc(100% + 0.5rem);
+  }
+  .auth-card .btn-block { padding-inline: 0.5rem; text-wrap: balance; }
   .page {
-    padding: 1.25rem 1rem 6.5rem;
+    padding: 1.25rem 1rem calc(var(--phone-bar) + 1.5rem);
+  }
+  html {
+    scroll-padding-bottom: var(--phone-bar);
   }
   h1 {
     font-size: 1.5rem;
   }
-  .bottom-nav {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 25;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    background: var(--brand-deep);
-    padding-bottom: env(safe-area-inset-bottom);
+  .panel {
+    padding: 1rem;
   }
-  .bottom-link {
-    display: grid;
-    justify-items: center;
-    align-content: center;
-    gap: 0.15rem;
-    min-height: 3.5rem;
-    color: #c9c9ea;
-    font-size: 0.75rem;
-    font-weight: 650;
-    text-decoration: none;
-  }
-  .bottom-link.active {
-    color: #fff;
-    box-shadow: inset 0 3px 0 var(--accent);
-  }
-  .bottom-nav :focus-visible {
-    outline-color: #fff;
+  input, select, textarea {
+    font-size: 1rem;
   }
   .savebar {
     left: 0;
-    bottom: 3.5rem;
+    bottom: var(--phone-bar);
     padding: 0.75rem 1rem;
     flex-wrap: wrap;
   }
@@ -1402,10 +1520,10 @@ ul.audit {
 
 .pill-region {
   position: fixed;
-  top: calc(var(--topbar-h) + 0.75rem);
+  top: 0.75rem;
   left: 50%;
   transform: translateX(-50%);
-  /* Above the sticky topbar (z 20) and its menu, below the skip link (z 100). */
+  /* Above navigation, below the skip link (z 100). */
   z-index: 60;
   display: grid;
   justify-items: center;
@@ -1478,8 +1596,6 @@ ul.audit {
 
 @media (max-width: 767px) {
   .pill-region {
-    /* --topbar-h is already shrunk for this breakpoint, so the base rule holds.
-       Only the side margin needs tightening on a narrow screen. */
     width: calc(100vw - 1.5rem);
   }
 }

@@ -43,6 +43,7 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
   function go(next: Step, hash = '') {
     if (window.location.hash !== hash) window.history.replaceState(null, '', window.location.pathname + hash)
     setStep(next)
+    setMessage(null)
     setError(null)
     setPassword('')
     setCode('')
@@ -97,9 +98,6 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
     try {
       const { otpId } = await pb.collection('users').requestOTP(target)
       go({ kind: 'code', otpId, mfaId })
-      setMessage(mfaId
-        ? 'We emailed you a code to confirm it’s you.'
-        : 'Check your email for a sign-in link. You can also type the code here.')
     } catch (err) {
       setError(messageOf(err, 'Could not send the email. Try again shortly.'))
     }
@@ -218,9 +216,14 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
 
   if (step.kind === 'code') {
     return (
-      <AuthLayout title={step.mfaId ? 'Confirm it’s you' : 'Check your email'} lead={email ? `Sent to ${email}.` : undefined}>
+      <AuthLayout
+        title={step.mfaId ? 'Confirm it’s you' : 'Check your email'}
+        lead={step.mfaId
+          ? `Enter the code sent to ${email}.`
+          : `Use the sign-in link sent to ${email} or enter the code below.`}
+      >
         <form onSubmit={(e) => signInWithCode(e, step.otpId, step.mfaId)} className="form-stack">
-          <Field label="Code from the email">
+          <Field label="6-digit email code">
             <input
               value={code}
               onChange={(e) => setCode(e.target.value)}
@@ -277,7 +280,7 @@ export function AuthForm({ config, notice }: { config: ServerConfig; notice?: st
           </button>
           {hasOtp && (
             <button type="button" className="btn btn-block" disabled={busy} onClick={() => void requestCode()}>
-              Email me a sign-in link instead
+              Email me a sign-in link
             </button>
           )}
         </form>

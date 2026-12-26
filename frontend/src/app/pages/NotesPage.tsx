@@ -21,6 +21,7 @@ export function NotesPage() {
   const [notes, setNotes] = useState<Note[] | null>(null)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -37,6 +38,7 @@ export function NotesPage() {
 
   async function add(event: React.FormEvent) {
     event.preventDefault()
+    setSaving(true)
     setError(null)
     try {
       await withMutation(() => pb.collection('notes').create({ title, body, author: profile.id }))
@@ -45,31 +47,34 @@ export function NotesPage() {
       await load()
     } catch (err) {
       setError(messageOf(err, 'Could not save the note.'))
+    } finally {
+      setSaving(false)
     }
   }
 
   return (
     <>
-      <PageHeader title="Notes" lead="Shared notes for signed-in users. Example feature: delete it when you start your app." />
+      <PageHeader title="Notes" lead="Everyone signed in can read these notes." />
       <section className="panel">
         <form onSubmit={add} className="form-stack">
           <Field label="Title">
-            <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
+            <input disabled={saving} value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
           </Field>
           <Field label="Note">
-            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} />
+            <textarea disabled={saving} value={body} onChange={(e) => setBody(e.target.value)} rows={3} />
           </Field>
           {error && <Notice tone="error">{error}</Notice>}
           <div>
-            <button type="submit" className="btn btn-primary">
-              Add note
+            <button type="submit" disabled={saving} className="btn btn-primary">
+              {saving ? 'Saving…' : 'Add note'}
             </button>
           </div>
         </form>
       </section>
       <section className="panel">
-        {!notes && <p className="muted">Loading…</p>}
-        {notes && notes.length === 0 && <p className="muted">No notes yet.</p>}
+        <h2>Shared notes</h2>
+        {!notes && !error && <p role="status" className="muted">Loading notes…</p>}
+        {notes && notes.length === 0 && <p className="muted">No notes yet. Add the first one above.</p>}
         {notes?.map((n) => (
           <article key={n.id} className="note">
             <h3>{n.title}</h3>

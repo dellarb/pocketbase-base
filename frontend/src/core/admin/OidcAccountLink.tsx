@@ -1,3 +1,4 @@
+import { ConfirmAction, type Confirmation } from '../ui/ConfirmAction'
 import { useEffect, useState } from 'react'
 import { callApi, getApi, messageOf, pb } from '../lib/pb'
 import { confirmForLink, startOidc, type LinkStep } from '../lib/oidc'
@@ -13,6 +14,7 @@ type Step = { kind: 'idle' } | { kind: 'password' } | { kind: 'code'; otpId: str
  * one-time grant that sign-in returns.
  */
 export function OidcAccountLink() {
+  const [pending, setPending] = useState<Confirmation | null>(null)
   const { profile, config, signOut } = useSession()
   const hasPassword = config.authMethods.includes('password')
   const [linked, setLinked] = useState<boolean | null>(null)
@@ -45,13 +47,16 @@ export function OidcAccountLink() {
 
   if (linked === null) return error ? <section className="panel"><Notice tone="error">{error}</Notice></section> : null
   return <section className="panel">
+    {pending && <ConfirmAction request={pending} dismiss={() => setPending(null)} />}
     <h2>Single sign-on</h2>
     {linked ? <>
       <p>Your account is linked to the identity provider.</p>
-      <button type="button" className="btn" disabled={busy} onClick={() => {
-        if (!window.confirm('Unlink single sign-on?\n\nThis signs you out everywhere; sign in again with your local account.')) return
-        void run(async () => { await callApi('/api/app/oidc/unlink'); await signOut() }, 'Could not unlink.')
-      }}>Unlink</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => setPending({
+        title: 'Unlink single sign-on?',
+        detail: 'You will be signed out everywhere. Sign in again with your local account.',
+        action: 'Unlink',
+        confirm: () => void run(async () => { await callApi('/api/app/oidc/unlink'); await signOut() }, 'Could not unlink.'),
+      })}>Unlink</button>
     </> : step.kind === 'idle' ? <>
       <p>Link your identity-provider account to this account. You will confirm your local sign-in first.</p>
       <button type="button" className="btn" disabled={busy} onClick={begin}>Link my account</button>

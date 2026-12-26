@@ -1,3 +1,4 @@
+import { ConfirmAction, type Confirmation } from '../ui/ConfirmAction'
 import { useCallback, useEffect, useState } from 'react'
 import { adminApi, loadAccounts, loadAudit, type AdminResult } from '../lib/adminApi'
 import { formatDateTime } from '../lib/format'
@@ -11,6 +12,7 @@ import { Notice } from '../ui/Parts'
  * caller on every call; the role gates here are cosmetic.
  */
 export function AccountAdmin() {
+  const [pending, setPending] = useState<Confirmation | null>(null)
   const { profile, config, roleLabel } = useSession()
   const [rows, setRows] = useState<Account[] | null>(null)
   const [audit, setAudit] = useState<AuditEntry[] | null>(null)
@@ -58,6 +60,7 @@ export function AccountAdmin() {
 
   return (
     <>
+      {pending && <ConfirmAction request={pending} dismiss={() => setPending(null)} />}
       <InviteForm busy={busy} onInvite={(email, name, role) => run('invite', () => adminApi.invite(email, name, role), `Invitation sent to ${email}.`)} />
 
       {link && (
@@ -78,11 +81,11 @@ export function AccountAdmin() {
             {showDeleted ? 'Show active accounts' : 'Show deleted'}
           </button>
         </div>
-        {!rows && <p className="muted">Loading…</p>}
-        {rows && rows.length === 0 && <p className="muted">Nothing here.</p>}
+        {!rows && !error && <p className="muted">Loading…</p>}
+        {rows && rows.length === 0 && <p className="muted">{showDeleted ? 'No deleted accounts.' : 'No accounts to display.'}</p>}
         {rows && rows.length > 0 && (
-          <div className="table-wrap">
-            <table>
+          <div className="table-wrap account-table">
+            <table className="account-list" aria-label={showDeleted ? 'Deleted accounts' : 'Accounts'}>
               <thead>
                 <tr>
                   <th>Name</th>
@@ -99,7 +102,7 @@ export function AccountAdmin() {
                   const label = row.email || row.full_name || 'this account'
                   return (
                     <tr key={row.id} className={isSelf ? 'self' : undefined}>
-                      <td>{row.full_name || '—'}</td>
+                      <td><strong>{row.full_name || '—'}</strong>{isSelf && ' (you)'}</td>
                       <td>{deleted ? '—' : row.email}</td>
                       <td>
                         <Status row={row} />
@@ -138,10 +141,13 @@ export function AccountAdmin() {
                           <button
                             type="button"
                             disabled={busy || isSelf}
-                            onClick={() => {
-                              const reason = window.prompt(`Reason for suspending ${label}?`, '')
-                              if (reason !== null) void run(row.id, () => adminApi.suspend(row.id, reason), 'Account suspended; its sessions have been ended.')
-                            }}
+                            onClick={() => setPending({
+                              title: `Suspend ${label}?`,
+                              detail: 'They will be signed out and lose access until you restore their account.',
+                              action: 'Suspend',
+                              askReason: true,
+                              confirm: (reason) => void run(row.id, () => adminApi.suspend(row.id, reason), 'Account suspended; its sessions have been ended.'),
+                            })}
                           >
                             Suspend
                           </button>
@@ -155,11 +161,12 @@ export function AccountAdmin() {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => {
-                              if (window.confirm(`Unlink single sign-on for ${label}?\n\nTheir sessions end; they can link again after a local sign-in.`)) {
-                                void run(row.id, () => adminApi.unlinkOidc(row.id), 'Single sign-on unlinked; their sessions have been ended.')
-                              }
-                            }}
+                            onClick={() => setPending({
+                              title: `Unlink single sign-on for ${label}?`,
+                              detail: 'Their sessions will end. They can link again after signing in locally.',
+                              action: 'Unlink SSO',
+                              confirm: () => void run(row.id, () => adminApi.unlinkOidc(row.id), 'Single sign-on unlinked; their sessions have been ended.'),
+                            })}
                           >
                             Unlink SSO
                           </button>
@@ -169,11 +176,12 @@ export function AccountAdmin() {
                             type="button"
                             className="danger"
                             disabled={busy || isSelf}
-                            onClick={() => {
-                              if (window.confirm(`Delete ${label}?\n\nThey can no longer sign in. The record and its history are kept; the address can be invited again.`)) {
-                                void run(row.id, () => adminApi.remove(row.id), 'Account deleted.')
-                              }
-                            }}
+                            onClick={() => setPending({
+                              title: `Delete ${label}?`,
+                              detail: 'They can no longer sign in. The record and its history are kept. You can invite the address again.',
+                              action: 'Delete',
+                              confirm: () => void run(row.id, () => adminApi.remove(row.id), 'Account deleted.'),
+                            })}
                           >
                             Delete
                           </button>
@@ -183,11 +191,12 @@ export function AccountAdmin() {
                             type="button"
                             className="danger"
                             disabled={busy}
-                            onClick={() => {
-                              if (window.confirm('Permanently remove this record? The audit trail is kept.')) {
-                                void run(row.id, () => adminApi.purge(row.id), 'Record permanently removed.')
-                              }
-                            }}
+                            onClick={() => setPending({
+                              title: `Permanently remove ${row.full_name || 'this record'}?`,
+                              detail: 'This cannot be undone. The audit trail is kept.',
+                              action: 'Remove record',
+                              confirm: () => void run(row.id, () => adminApi.purge(row.id), 'Record permanently removed.'),
+                            })}
                           >
                             Remove record
                           </button>
@@ -204,7 +213,7 @@ export function AccountAdmin() {
 
       <section className="panel">
         <h2>Recent activity</h2>
-        {!audit && <p className="muted">Loading…</p>}
+        {!audit && !error && <p className="muted">Loading…</p>}
         {audit && audit.length === 0 && <p className="muted">No entries yet.</p>}
         {audit && audit.length > 0 && (
           <ul className="audit">
