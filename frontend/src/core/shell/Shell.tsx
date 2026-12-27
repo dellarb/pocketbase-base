@@ -5,12 +5,15 @@ import { useAppName } from '../lib/appName'
 import { initialsFromName } from '../lib/format'
 import { usePills } from '../lib/usePills'
 import { useSession } from '../lib/session'
+import type { AppNavItem } from '../lib/types'
 import { useVersionCheck } from '../lib/useVersionCheck'
 import { consumeRefreshNotice } from '../lib/version'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
 import { Icon } from '../ui/Icon'
 import { Chip } from '../ui/Parts'
 import { PillRegion } from '../ui/Pill'
+
+const allItems = (nav: AppNavItem[]) => nav
 
 /**
  * The signed-in frame: sidebar (icon rail on tablets, bottom bar on phones),
@@ -20,7 +23,9 @@ import { PillRegion } from '../ui/Pill'
 export function Shell() {
   const { atLeast } = useSession()
   const name = useAppName()
-  const items = [{ to: '/', label: 'Home', icon: 'home' as const, end: true }, ...app.nav.map((n) => ({ ...n, end: false }))]
+  const useNav = app.useNav ?? allItems // app is a constant, so the hook order never changes
+  const nav = useNav(app.nav)
+  const items = [{ to: '/', label: 'Home', icon: 'home' as const, end: true }, ...nav.map((n) => ({ ...n, end: false }))]
     .filter((n) => !('minRole' in n) || !n.minRole || atLeast(n.minRole))
   const { pathname } = useLocation()
   const mainRef = useRef<HTMLElement>(null)

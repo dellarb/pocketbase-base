@@ -100,6 +100,9 @@ The button opens Account settings, Accounts under Administration (admins only)
 and Sign out. Arrow keys move between actions and Escape returns to the button.
 Apps supply navigation through `app.nav` and can override `--nav-ink`,
 `--nav-muted`, `--nav-hover` and `--nav-line` alongside `--brand-deep`.
+`app.useNav` is an optional React hook that receives `app.nav` and returns the
+items to show now, for example without a feature that is switched off. It only
+hides links: guard the route and the API separately.
 Home and Notes remain replaceable starter pages.
 
 ## 4. Authentication

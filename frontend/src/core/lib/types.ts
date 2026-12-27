@@ -119,5 +119,11 @@ export interface AppDefinition {
   /** Rendered at "/". */
   home: ComponentType
   nav: AppNavItem[]
+  /**
+   * Optional React hook that returns the items to show now, e.g. without an
+   * item whose feature is switched off. Runs inside the signed-in shell;
+   * `minRole` still applies to what it returns. Hides links only.
+   */
+  useNav?: (nav: AppNavItem[]) => AppNavItem[]
   routes: AppRoute[]
 }
