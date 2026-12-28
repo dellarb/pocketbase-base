@@ -199,7 +199,9 @@ function applyNow(app, c) {
 function applyAtBoot(app) {
   const r = read(app), c = r.values
   if (r.errors.length) throw new Error("pocketbase-base: refusing to start: " + r.errors.join("; "))
+  schedule(app, c.enabled)
   if (!c.enabled) {
+    try { cleanup(app) } catch (_) { log(app, "warn", "cleanup_failed", {}) }
     app.runInTransaction(tx => deactivate(tx))
     setStatus(app, "")
     return "off"
@@ -219,6 +221,15 @@ function cleanup(app) {
       { p: prefix + "%", cut: ago(ttl + 60000) })
     for (const row of rows) { try { app.delete(row) } catch (_) { /* raced */ } }
   }
+}
+// The cron exists only while OIDC is on: hourly, on a minute picked per process
+// so apps sharing a provider do not all retry it at once.
+const JOB = "pbb_oidc_maintain"
+function schedule(app, on) {
+  if (!on) return cronRemove(JOB)
+  let minute = app.store().get(JOB)
+  if (minute === null || minute === undefined) app.store().set(JOB, minute = Math.floor(Math.random() * 60))
+  cronAdd(JOB, minute + " * * * *", () => require(__hooks + "/core_oidc_runtime.js").maintain($app))
 }
 // Cron: purge expired one-time rows; retry a provider that was unreachable.
 function maintain(app) {
@@ -252,6 +263,7 @@ function saveSettings(app, actor, changes) {
     else deactivate(tx)
     lib.audit(tx, actor, { id: "oidc_configuration" }, "oidc_config_update", Object.keys(changes).sort().join(","))
   })
+  schedule(app, first.c.enabled)
   setStatus(app, prepared && prepared.stale ? "Provider discovery failed (" + prepared.stale + "); using the endpoints discovered earlier" : "")
   return adminView(app)
 }

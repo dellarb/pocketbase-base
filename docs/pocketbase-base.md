@@ -224,7 +224,8 @@ the ID token (signature via JWKS, issuer, audience, expiry); the base adds:
   OIDC links; use the PBB unlink routes so session revocation cannot be bypassed.
 - **Failure modes.** Invalid OIDC env refuses to start. An unreachable provider
   never does: SSO stays off (or keeps the endpoints discovered earlier for the
-  same provider), local sign-in works, a 5-minute cron retries, and admins see
+  same provider), local sign-in works, an hourly cron retries (registered only while OIDC is on,
+  on a random minute so apps do not all hit the provider together), and admins see
   the reason in Settings. Other OAuth2 providers configured in `/_/` block
   OIDC from applying (reported, not overwritten).
 - **Secret at rest.** PocketBase stores the client secret in the `users`

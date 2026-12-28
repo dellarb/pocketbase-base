@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { startPocketBase, testEnv, coreOnlyDirs, freePort, SKIP_PORTABLE } from './harness.mjs'
 
 const path = '/api/app/admin/oidc'
+const oidcCron = async (pb) => (await pb.ok(pb.api('GET', '/api/crons', undefined, pb.su))).find((j) => j.id === 'pbb_oidc_maintain')
 const adminLogin = (pb) => pb.ok(pb.api('POST', '/api/collections/users/auth-with-password', {
   identity: 'admin@example.com', password: 'admin-password-1',
 }))
@@ -36,6 +37,7 @@ test('OIDC settings: admin-only, trust settings env-only, nothing active without
 
   const before = await pb.ok(pb.api('GET', path, undefined, token))
   assert.equal(before.values.enabled, false)
+  assert.equal(await oidcCron(pb), undefined)
   assert.equal(before.values.displayName, 'Environment IdP')
   assert.equal(before.managed.displayName, true)
   assert.equal(before.active, false)
@@ -110,6 +112,7 @@ test('OIDC boot: an unreachable provider leaves SSO off and local sign-in workin
       OIDC_CLIENT_ID: 'client', OIDC_CLIENT_SECRET: 'secret' }),
   })
   assert.match(pb.logs(), /oidc=error/)
+  assert.match((await oidcCron(pb)).expression, /^[1-5]?\d \* \* \* \*$/)
   const token = (await adminLogin(pb)).token
   assert.equal((await pb.ok(pb.api('GET', '/api/app/config'))).oidc, undefined)
   const view = await pb.ok(pb.api('GET', path, undefined, token))

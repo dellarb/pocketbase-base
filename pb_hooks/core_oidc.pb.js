@@ -64,5 +64,3 @@ onRecordUpdate(e => {
   e.next()
   if (deleting) require(__hooks + "/core_oidc_runtime.js").dropLinks(e.app, e.record)
 }, "users")
-// Purge expired one-time rows; retry a provider that was unreachable at boot.
-cronAdd("pbb_oidc_maintain", "*/5 * * * *", () => require(__hooks + "/core_oidc_runtime.js").maintain($app))
